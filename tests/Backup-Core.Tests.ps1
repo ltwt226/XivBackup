@@ -560,6 +560,55 @@ try {
         Assert-Match $reportText 'Errors \(0\):'
         Assert-Match $reportText 'close FFXIV'
     }
+
+    Test-Case 'IncludeOrphans=$false excludes orphan entries from mods.md and mods.json while reporting count' {
+        $modsDir = Join-Path $tempRoot 'no_orph_mods'
+        $xivDir = Join-Path $tempRoot 'no_orph_xiv'
+        $outDir = Join-Path $tempRoot 'no_orph_out'
+        $logDir = Join-Path $tempRoot 'no_orph_logs'
+
+        [System.IO.Directory]::CreateDirectory((Join-Path $modsDir 'RealMod')) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $modsDir 'RealMod\meta.json') -Content '{"Name":"Real Mod"}'
+        $colDir = Join-Path $xivDir 'pluginConfigs\Penumbra\collections'
+        [System.IO.Directory]::CreateDirectory($colDir) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $colDir 'def.json') -Content '{"Id":"1","Name":"Default","Settings":{"RealMod":{"Enabled":true,"Priority":1},"OldGoneMod":{"Enabled":false,"Priority":0}}}'
+
+        $cfg = @{
+            ModsDir           = $modsDir
+            XIVLauncherDir    = $xivDir
+            JustBackupDir     = (Join-Path $tempRoot 'no_jb')
+            OutputDir         = $outDir
+            LogDir            = $logDir
+            IncludeMods       = $true
+            IncludePenumbra   = $true
+            IncludeOrphans    = $false
+            IncludeJustBackup = $false
+            IncludeDalamud    = $false
+        }
+
+        $res = Invoke-XivBackup -Config $cfg -RunningProcessNames @()
+        Assert-Equal $res.Status 'Success'
+
+        $za = [System.IO.Compression.ZipFile]::Open($res.ZipPath, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
+        try {
+            $mdEntry = $za.Entries | Where-Object { $_.FullName -eq 'manifest/mods.md' }
+            $sr1 = New-Object System.IO.StreamReader($mdEntry.Open(), [System.Text.Encoding]::UTF8)
+            try { $mdText = $sr1.ReadToEnd() } finally { $sr1.Dispose() }
+
+            $jsonEntry = $za.Entries | Where-Object { $_.FullName -eq 'manifest/mods.json' }
+            $sr2 = New-Object System.IO.StreamReader($jsonEntry.Open(), [System.Text.Encoding]::UTF8)
+            try { $jsonText = $sr2.ReadToEnd() } finally { $sr2.Dispose() }
+        } finally {
+            $za.Dispose()
+        }
+
+        Assert-False ($mdText -match 'OldGoneMod') 'Orphan mod should not appear in mods.md when IncludeOrphans is false.'
+        Assert-False ($mdText -match '## Orphaned Penumbra Entries') 'Orphan section should be omitted when IncludeOrphans is false.'
+        $parsed = ConvertFrom-JsonSafe -Json $jsonText
+        Assert-Equal $parsed['orphans'].Count 0
+        Assert-Equal $parsed['orphansIncluded'] $false
+        Assert-Equal $parsed['orphanCount'] 1
+    }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

@@ -3,6 +3,20 @@ Add-Type -AssemblyName System.Drawing
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+# Single-instance guard
+$script:CreatedNewMutex = $false
+$script:InstanceMutex = New-Object System.Threading.Mutex($true, 'Local\XivBackup_SingleInstance_Mutex', [ref]$script:CreatedNewMutex)
+if (-not $script:CreatedNewMutex) {
+    [System.Windows.Forms.MessageBox]::Show(
+        'XivBackup is already running.',
+        'XivBackup',
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Information
+    ) | Out-Null
+    $script:InstanceMutex.Dispose()
+    exit 0
+}
+
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $corePath = Join-Path $scriptDir 'Backup-Core.ps1'
 $configPath = Join-Path $scriptDir 'config.json'
@@ -105,7 +119,7 @@ $tip.SetToolTip($tbJbOverride, 'Optional one-off archive file override. Leave bl
 $grp = New-Object System.Windows.Forms.GroupBox
 $grp.Text = 'Include in Backup'
 $grp.Location = New-Object System.Drawing.Point(16, 180)
-$grp.Size = New-Object System.Drawing.Size(712, 74)
+$grp.Size = New-Object System.Drawing.Size(712, 98)
 $grp.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $form.Controls.Add($grp)
 
@@ -122,6 +136,13 @@ $chkPenumbra.Checked = [bool]$initialCfg.IncludePenumbra
 $chkPenumbra.Location = New-Object System.Drawing.Point(16, 46)
 $chkPenumbra.Size = New-Object System.Drawing.Size(300, 22)
 $grp.Controls.Add($chkPenumbra)
+
+$chkOrphans = New-Object System.Windows.Forms.CheckBox
+$chkOrphans.Text = 'Orphaned Penumbra entries (uninstalled mods)'
+$chkOrphans.Checked = $(if ($initialCfg.ContainsKey('IncludeOrphans')) { [bool]$initialCfg.IncludeOrphans } else { $false })
+$chkOrphans.Location = New-Object System.Drawing.Point(16, 70)
+$chkOrphans.Size = New-Object System.Drawing.Size(320, 22)
+$grp.Controls.Add($chkOrphans)
 
 $chkJb = New-Object System.Windows.Forms.CheckBox
 $chkJb.Text = 'Latest JustBackup archive'
@@ -140,26 +161,26 @@ $grp.Controls.Add($chkDalamud)
 # Action buttons
 $btnRun = New-Object System.Windows.Forms.Button
 $btnRun.Text = 'Create Backup'
-$btnRun.Location = New-Object System.Drawing.Point(16, 266)
+$btnRun.Location = New-Object System.Drawing.Point(16, 290)
 $btnRun.Size = New-Object System.Drawing.Size(160, 34)
 $btnRun.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
 $form.Controls.Add($btnRun)
 
 $btnOpenOut = New-Object System.Windows.Forms.Button
 $btnOpenOut.Text = 'Open Output'
-$btnOpenOut.Location = New-Object System.Drawing.Point(188, 266)
+$btnOpenOut.Location = New-Object System.Drawing.Point(188, 290)
 $btnOpenOut.Size = New-Object System.Drawing.Size(118, 34)
 $form.Controls.Add($btnOpenOut)
 
 $btnOpenLog = New-Object System.Windows.Forms.Button
 $btnOpenLog.Text = 'Open Log'
-$btnOpenLog.Location = New-Object System.Drawing.Point(316, 266)
+$btnOpenLog.Location = New-Object System.Drawing.Point(316, 290)
 $btnOpenLog.Size = New-Object System.Drawing.Size(108, 34)
 $btnOpenLog.Enabled = $false
 $form.Controls.Add($btnOpenLog)
 
 $progress = New-Object System.Windows.Forms.ProgressBar
-$progress.Location = New-Object System.Drawing.Point(436, 272)
+$progress.Location = New-Object System.Drawing.Point(436, 296)
 $progress.Size = New-Object System.Drawing.Size(292, 22)
 $progress.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
 $progress.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
@@ -168,7 +189,7 @@ $form.Controls.Add($progress)
 # Status banner
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = 'Ready.'
-$lblStatus.Location = New-Object System.Drawing.Point(16, 310)
+$lblStatus.Location = New-Object System.Drawing.Point(16, 334)
 $lblStatus.Size = New-Object System.Drawing.Size(712, 46)
 $lblStatus.Padding = New-Object System.Windows.Forms.Padding(8, 6, 8, 6)
 $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(240, 240, 240)
@@ -181,8 +202,8 @@ $tbLog = New-Object System.Windows.Forms.TextBox
 $tbLog.Multiline = $true
 $tbLog.ReadOnly = $true
 $tbLog.ScrollBars = [System.Windows.Forms.ScrollBars]::Vertical
-$tbLog.Location = New-Object System.Drawing.Point(16, 364)
-$tbLog.Size = New-Object System.Drawing.Size(712, 202)
+$tbLog.Location = New-Object System.Drawing.Point(16, 388)
+$tbLog.Size = New-Object System.Drawing.Size(712, 178)
 $tbLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
 $tbLog.BackColor = [System.Drawing.Color]::White
 $tbLog.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
@@ -311,6 +332,7 @@ $btnRun.Add_Click({
         LogDir            = $(if (-not [string]::IsNullOrWhiteSpace([string]$initialCfg.LogDir)) { [string]$initialCfg.LogDir } else { Join-Path $scriptDir 'logs' })
         IncludeMods       = [bool]$chkMods.Checked
         IncludePenumbra   = [bool]$chkPenumbra.Checked
+        IncludeOrphans    = [bool]$chkOrphans.Checked
         IncludeJustBackup = [bool]$chkJb.Checked
         IncludeDalamud    = [bool]$chkDalamud.Checked
     }
@@ -379,6 +401,13 @@ $form.Add_FormClosing({
     }
 })
 
-[void]$form.ShowDialog()
-$timer.Dispose()
-$form.Dispose()
+try {
+    [void]$form.ShowDialog()
+} finally {
+    $timer.Dispose()
+    $form.Dispose()
+    if ($null -ne $script:InstanceMutex) {
+        try { $script:InstanceMutex.ReleaseMutex() } catch { }
+        $script:InstanceMutex.Dispose()
+    }
+}

@@ -173,6 +173,7 @@ function Get-DefaultXivBackupConfig {
         LogDir            = (Join-Path $baseDir 'logs')
         IncludeMods       = $true
         IncludePenumbra   = $true
+        IncludeOrphans    = $false
         IncludeJustBackup = $true
         IncludeDalamud    = $true
     }
@@ -231,6 +232,7 @@ function Save-XivBackupConfig {
         LogDir            = [string]$Config.LogDir
         IncludeMods       = [bool]$Config.IncludeMods
         IncludePenumbra   = [bool]$Config.IncludePenumbra
+        IncludeOrphans    = $(if ($Config.ContainsKey('IncludeOrphans')) { [bool]$Config.IncludeOrphans } else { $false })
         IncludeJustBackup = [bool]$Config.IncludeJustBackup
         IncludeDalamud    = [bool]$Config.IncludeDalamud
     }
@@ -846,7 +848,9 @@ function Format-ModsMarkdown {
         [psobject]$Inventory,
 
         [Parameter(Mandatory = $true)]
-        [string]$GeneratedAt
+        [string]$GeneratedAt,
+
+        [bool]$IncludeOrphans = $true
     )
 
     $sb = New-Object System.Text.StringBuilder
@@ -855,7 +859,11 @@ function Format-ModsMarkdown {
     [void]$sb.AppendLine("- **Generated:** $GeneratedAt")
     [void]$sb.AppendLine("- **Total mod folders:** $($Inventory.TotalFolders)")
     [void]$sb.AppendLine("- **Warnings:** $($Inventory.WarningCount)")
-    [void]$sb.AppendLine("- **Orphaned Penumbra entries:** $($Inventory.Orphans.Count)")
+    if ($IncludeOrphans) {
+        [void]$sb.AppendLine("- **Orphaned Penumbra entries:** $($Inventory.Orphans.Count)")
+    } else {
+        [void]$sb.AppendLine("- **Orphaned Penumbra entries:** $($Inventory.Orphans.Count) (excluded)")
+    }
     [void]$sb.AppendLine('')
     [void]$sb.AppendLine('| Name | Exact Folder | Author | Version | Website | Penumbra Collections | Status |')
     [void]$sb.AppendLine('| --- | --- | --- | --- | --- | --- | --- |')
@@ -875,7 +883,7 @@ function Format-ModsMarkdown {
         [void]$sb.AppendLine("| $nameCell | $folderCell | $authorCell | $verCell | $webCell | $colCell | $statusCell |")
     }
 
-    if ($Inventory.Orphans.Count -gt 0) {
+    if ($IncludeOrphans -and $Inventory.Orphans.Count -gt 0) {
         [void]$sb.AppendLine('')
         [void]$sb.AppendLine('## Orphaned Penumbra Entries')
         [void]$sb.AppendLine('These folder names appear in Penumbra collection JSONs but were not found on disk:')
@@ -899,16 +907,25 @@ function Format-ModsJson {
         [psobject]$Inventory,
 
         [Parameter(Mandatory = $true)]
-        [string]$GeneratedAt
+        [string]$GeneratedAt,
+
+        [bool]$IncludeOrphans = $true
     )
 
+    $orphanList = @()
+    if ($IncludeOrphans) {
+        $orphanList = @($Inventory.Orphans)
+    }
+
     $payload = [ordered]@{
-        schemaVersion = 1
-        generatedAt   = $GeneratedAt
-        totalFolders  = [int]$Inventory.TotalFolders
-        warningCount  = [int]$Inventory.WarningCount
-        mods          = @($Inventory.Mods)
-        orphans       = @($Inventory.Orphans)
+        schemaVersion   = 1
+        generatedAt     = $GeneratedAt
+        totalFolders    = [int]$Inventory.TotalFolders
+        warningCount    = [int]$Inventory.WarningCount
+        orphansIncluded = [bool]$IncludeOrphans
+        orphanCount     = [int]$Inventory.Orphans.Count
+        mods            = @($Inventory.Mods)
+        orphans         = @($orphanList)
     }
 
     return ($payload | ConvertTo-Json -Depth 8)
@@ -1323,18 +1340,20 @@ function Invoke-XivBackup {
 
         # Mod inventory
         $inventory = $null
+        $includeOrphans = $(if ($Config.ContainsKey('IncludeOrphans')) { [bool]$Config.IncludeOrphans } else { $true })
         if ([bool]$Config.IncludeMods -and [System.IO.Directory]::Exists([string]$Config.ModsDir)) {
             & $reportProgress 'Scanning mod folders and meta.json files...'
             $inventory = Get-ModInventory -ModsDir ([string]$Config.ModsDir) -PenumbraState $penumbraState -Logger $logger
             $textEntries.Add(@{
                 EntryName = 'manifest/mods.md'
-                Content   = (Format-ModsMarkdown -Inventory $inventory -GeneratedAt $generatedAt)
+                Content   = (Format-ModsMarkdown -Inventory $inventory -GeneratedAt $generatedAt -IncludeOrphans $includeOrphans)
             }) | Out-Null
             $textEntries.Add(@{
                 EntryName = 'manifest/mods.json'
-                Content   = (Format-ModsJson -Inventory $inventory -GeneratedAt $generatedAt)
+                Content   = (Format-ModsJson -Inventory $inventory -GeneratedAt $generatedAt -IncludeOrphans $includeOrphans)
             }) | Out-Null
-            $logger.Log('INFO', "Scanned $($inventory.TotalFolders) mod folder(s), $($inventory.WarningCount) warning(s), $($inventory.Orphans.Count) orphan(s).")
+            $orphanNote = $(if ($includeOrphans) { 'included' } else { 'excluded' })
+            $logger.Log('INFO', "Scanned $($inventory.TotalFolders) mod folder(s), $($inventory.WarningCount) warning(s), $($inventory.Orphans.Count) orphan(s) ($orphanNote).")
         }
 
         # Dalamud config
