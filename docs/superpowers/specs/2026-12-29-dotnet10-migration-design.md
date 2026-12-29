@@ -29,6 +29,7 @@ Port the Windows desktop backup tool to C# and .NET 10 so it starts directly as 
 
 - Read existing `config.json` keys including paths, component flags, `IncludeOrphans`, and `Theme`. Default to Light for missing or invalid themes. Save theme changes immediately without saving unrelated edits. Keep the one-off archive override out of the config.
 - Default the data directory to the executable directory, as with the portable scripts. Support `--data-dir <path>` for explicit portable settings, logs, and default output. Existing explicit paths in config take precedence.
+- Resolve the executable directory with `AppContext.BaseDirectory`, including in single-file builds. A published executable in a build folder will not automatically find the repository's config. Use `XivBackup.exe --data-dir "C:\Dev\XivBackup"` to reuse it, or copy `config.json` beside the executable for a separate portable installation. Do not silently search parent directories.
 - Preserve archive entry names and schema version 1 for `manifest/mods.json`, including nested collection fields and orphan counts. Preserve Markdown headings, columns, and explicit collection status semantics. Timestamps may vary by run.
 - Preserve raw Penumbra and Dalamud files byte-for-byte, the latest or explicitly selected JustBackup archive, `manifest/backup-report.txt`, and `RESTORE.md`. The orphan toggle affects generated manifests only.
 - Compare representative outputs with the PowerShell implementation using fixtures. Document any unavoidable differences before changing the format.
@@ -40,7 +41,8 @@ Port the Windows desktop backup tool to C# and .NET 10 so it starts directly as 
 - Find the newest JustBackup archive in the configured search folder, with the existing configured-path fallback and one-run override. Warn when missing or older than 14 days.
 - Preflight required directories, output writability and available disk space. Running FFXIV or XIVLauncher produces a warning and allows the backup to continue.
 - Stream entries into a temporary ZIP in the output directory. Verify every written entry by reading it back and comparing its length and SHA-256 with the bytes written. Rename only after verification. Remove the temporary file on failure or cancellation; never overwrite an existing final archive.
-- Isolate optional file failures as warnings when usable payload remains. No usable data, output failure, or verification failure returns a failed result. Preserve success, warning, and failure exit/status meanings.
+- Open optional sources before creating their ZIP entries. An open failure can be skipped with a warning when usable payload remains. A read or write failure after an entry starts aborts the entire temporary archive, since ZIP creation cannot discard that entry safely. Cancellation also aborts and cleans up.
+- Generate the report last from the entries successfully written, including skipped-source warnings and actual component counts. Verify the report along with the other entries. No usable data, output failure, or verification failure returns a failed result. Preserve success, warning, and failure exit/status meanings.
 - Log timestamped diagnostics and report actual included files. Treat `.7z` as opaque and record its hash without claiming internal verification.
 
 ## Desktop experience
@@ -54,6 +56,7 @@ Port the Windows desktop backup tool to C# and .NET 10 so it starts directly as 
 
 - Build and run tests on Windows with .NET 10. Test Unicode and bracket paths, malformed metadata, orphan toggle, legacy settings, locked optional files, stale and overridden archives, cancellation, collisions, and verification failures.
 - Compare generated fixture archives against the PowerShell baseline for entry names, JSON structure, raw file bytes, and meaningful report content.
+- Generate the baseline with a checked-in PowerShell fixture script using only a caller-supplied temporary directory. Compare root and nested JSON property casing and array shapes, Markdown, restore guide, and normalized report fields.
 - Smoke-test both themes, resizing, disabled controls, persistence after restart, duplicate launch, backup completion, and close during backup.
 - Publish and launch the framework-dependent executable without a visible console. Verify it reads an existing config and produces a usable archive.
 
