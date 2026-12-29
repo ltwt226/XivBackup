@@ -1,0 +1,176 @@
+using System.Drawing.Drawing2D;
+using System.ComponentModel;
+
+namespace XivBackup.App;
+
+internal static class UiDrawing
+{
+    public static int Scale(Control control, int value) => (int)Math.Round(value * control.DeviceDpi / 96.0);
+
+    public static GraphicsPath Rounded(Rectangle bounds, int radius)
+    {
+        var path = new GraphicsPath();
+        int diameter = Math.Min(radius * 2, Math.Min(bounds.Width, bounds.Height));
+        if (diameter <= 1) { path.AddRectangle(bounds); return path; }
+        path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    public static void Icon(Graphics graphics, Rectangle bounds, ButtonIcon icon, Color color)
+    {
+        if (icon == ButtonIcon.None) return;
+        var state = graphics.Save();
+        graphics.TranslateTransform(bounds.Left, bounds.Top);
+        graphics.ScaleTransform(bounds.Width / 20f, bounds.Height / 20f);
+        using var pen = new Pen(color, 1.65f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        switch (icon)
+        {
+            case ButtonIcon.Folder:
+                graphics.DrawLines(pen, [new PointF(2, 6), new(8, 6), new(10, 8), new(18, 8), new(17, 16), new(2, 16), new(2, 6)]);
+                break;
+            case ButtonIcon.Moon:
+                graphics.DrawArc(pen, 3, 3, 14, 14, 55, 250);
+                graphics.DrawArc(pen, 8, 1, 10, 12, 100, 145);
+                break;
+            case ButtonIcon.Sun:
+                graphics.DrawEllipse(pen, 6, 6, 8, 8);
+                for (int i = 0; i < 8; i++)
+                {
+                    double angle = i * Math.PI / 4;
+                    graphics.DrawLine(pen, 10 + 7 * (float)Math.Cos(angle), 10 + 7 * (float)Math.Sin(angle),
+                        10 + 9 * (float)Math.Cos(angle), 10 + 9 * (float)Math.Sin(angle));
+                }
+                break;
+            case ButtonIcon.Backup:
+                graphics.DrawLines(pen, [new PointF(3, 10), new(3, 17), new(17, 17), new(17, 10)]);
+                graphics.DrawLine(pen, 10, 3, 10, 13);
+                graphics.DrawLines(pen, [new PointF(6, 9), new(10, 13), new(14, 9)]);
+                break;
+        }
+        graphics.Restore(state);
+    }
+}
+
+internal enum ButtonIcon { None, Folder, Moon, Sun, Backup }
+
+internal sealed class RoundedSurface : Panel
+{
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal Color FillColor { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal Color EdgeColor { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal bool Highlighted { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal int CornerRadius { get; set; } = 14;
+
+    public RoundedSurface() => SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Parent?.BackColor ?? BackColor);
+        if (ClientSize.Width < 3 || ClientSize.Height < 3) return;
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var rect = new Rectangle(0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        using var shape = UiDrawing.Rounded(rect, UiDrawing.Scale(this, CornerRadius));
+        using var fill = new SolidBrush(FillColor);
+        using var edge = new Pen(Highlighted ? ForeColor : EdgeColor, Highlighted ? 2 : 1);
+        e.Graphics.FillPath(fill, shape);
+        e.Graphics.DrawPath(edge, shape);
+    }
+}
+
+internal sealed class BrandMark : Control
+{
+    Color start, end, ink;
+    public BrandMark() => SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    public void ApplyPalette(ThemePalette p) { start = p["BrandStart"]; end = p["BrandEnd"]; ink = Color.White; Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (Width < 3 || Height < 3) return;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), UiDrawing.Scale(this, 13));
+        using var fill = new LinearGradientBrush(ClientRectangle, start, end, 35f);
+        g.FillPath(fill, shape);
+        var state = g.Save();
+        g.ScaleTransform(Width / 48f, Height / 48f);
+        using var pen = new Pen(ink, 2.1f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawPolygon(pen, [new PointF(11, 19), new(24, 12), new(37, 19), new(24, 26)]);
+        g.DrawLines(pen, [new PointF(11, 25), new(24, 32), new(37, 25)]);
+        g.DrawLines(pen, [new PointF(11, 31), new(24, 38), new(37, 31)]);
+        g.Restore(state);
+    }
+}
+
+internal sealed class OptionCheckBox : CheckBox
+{
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal string Detail { get; init; } = "";
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal bool Indented { get; init; }
+    ThemePalette? palette;
+    bool hovered;
+    public OptionCheckBox()
+    {
+        AutoSize = false;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+    public void ApplyPalette(ThemePalette p) { palette = p; Invalidate(); }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = false; Invalidate(); }
+    protected override void OnCheckedChanged(EventArgs e) { base.OnCheckedChanged(e); Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (palette is not { } p) return;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(p["Surface"]);
+        int s(int n) => UiDrawing.Scale(this, n);
+        if (hovered && Enabled)
+        {
+            using var hover = new SolidBrush(p["Hover"]);
+            using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), s(8));
+            g.FillPath(hover, shape);
+        }
+        int left = s(8) + (Indented ? s(12) : 0), size = s(19), top = (Height - size) / 2;
+        using var box = UiDrawing.Rounded(new(left, top, size, size), s(5));
+        using var fill = new SolidBrush(Checked && Enabled ? p["Accent"] : p["Input"]);
+        using var edge = new Pen(Checked && Enabled ? p["Accent"] : p["BorderStrong"], s(1));
+        g.FillPath(fill, box); g.DrawPath(edge, box);
+        if (Checked)
+        {
+            using var check = new Pen(Enabled ? p["PrimaryText"] : p["Muted"], s(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            g.DrawLines(check, [new PointF(left + s(4), top + s(10)), new(left + s(8), top + s(14)), new(left + s(15), top + s(5))]);
+        }
+        int textLeft = left + size + s(10);
+        var title = new Rectangle(textLeft, 0, Math.Max(0, Width - textLeft - s(4)), Height / 2 + s(3));
+        var detail = new Rectangle(textLeft, title.Bottom - s(2), title.Width, Height - title.Bottom + s(2));
+        TextRenderer.DrawText(g, Text, Font, title, Enabled ? p["Ink"] : p["Muted"], TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        using var detailFont = new Font(Font.FontFamily, Math.Max(8, Font.Size - 1), FontStyle.Regular);
+        TextRenderer.DrawText(g, Detail, detailFont, detail, p["Muted"], TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        if (Focused && ShowFocusCues)
+        {
+            using var focus = UiDrawing.Rounded(new(1, 1, Width - 3, Height - 3), s(8));
+            using var pen = new Pen(p["Accent"], s(1));
+            g.DrawPath(pen, focus);
+        }
+    }
+}
+
+internal sealed class StatusMark : Control
+{
+    Color color;
+    public StatusMark() => SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    public void SetColor(Color value) { color = value; Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        int size = Math.Min(UiDrawing.Scale(this, 9), Math.Min(Width, Height));
+        using var fill = new SolidBrush(color);
+        e.Graphics.FillEllipse(fill, 0, (Height - size) / 2, size, size);
+    }
+}

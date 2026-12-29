@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>XivBackup</AssemblyName>
+    <ApplicationIcon>Assets\XivBackup.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../XivBackup.Core/XivBackup.Core.csproj" /></ItemGroup>
 </Project>

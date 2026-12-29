@@ -4,6 +4,12 @@ A lightweight, zero-dependency Windows backup tool for **FINAL FANTASY XIV** tha
 
 The new desktop app uses **C#**, **.NET 10**, and **WinForms**. The original Windows PowerShell 5.1 version remains available during the migration.
 
+The desktop workspace includes light and dark themes, a two-column layout for locations and backup contents, and a live activity log.
+
+| Light mode | Dark mode |
+| --- | --- |
+| ![XivBackup light workspace](docs/images/workspace-light.png) | ![XivBackup dark workspace](docs/images/workspace-dark.png) |
+
 ## What It Does
 
 - **Mod Manifest (`mods.md` + `mods.json`)**  

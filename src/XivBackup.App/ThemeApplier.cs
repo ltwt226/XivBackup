@@ -12,36 +12,38 @@ internal static class ThemeApplier
         string role = root.Tag as string ?? "";
         root.ForeColor = p["Ink"];
         if (root is Form || root is Panel || root is TableLayoutPanel) root.BackColor = p["Background"];
-        if (root is Label) root.BackColor = Color.Transparent;
         if (root is TextBox) { root.BackColor = p["Input"]; root.ForeColor = p["Ink"]; }
-        if (root is ThemeProgressBar progress) progress.ApplyPalette(p);
-        if (root is CheckBox cb) { cb.BackColor = p["Surface"]; cb.FlatStyle = FlatStyle.Flat; cb.FlatAppearance.CheckedBackColor = p["Accent"]; cb.FlatAppearance.BorderColor = p["Border"]; }
-        if (root is ThemeButton b)
+        if (root is Label) root.BackColor = Color.Transparent;
+        if (root is RoundedSurface surface)
         {
-            b.BackColor = p["Surface"]; b.ForeColor = p["Ink"]; b.DisabledBack = p["DisabledBack"]; b.DisabledText = p["DisabledText"];
-            b.FlatAppearance.BorderSize = 1; b.FlatAppearance.BorderColor = p["Border"]; b.FlatAppearance.MouseOverBackColor = p["Hover"];
-            if (role == "primary") { b.BackColor = p["Accent"]; b.ForeColor = p["PrimaryText"]; b.FlatAppearance.BorderSize = 0; b.FlatAppearance.MouseOverBackColor = p["PrimaryHover"]; }
-            if (role == "theme") { b.BackColor = p["HeaderButton"]; b.ForeColor = p["HeaderText"]; }
+            surface.FillColor = p[role switch { "input" => "Input", "logframe" => "Log", _ => "Surface" }];
+            surface.EdgeColor = p[role == "input" ? "BorderStrong" : "Border"];
+            surface.ForeColor = p["Accent"];
         }
+        if (root is BrandMark mark) mark.ApplyPalette(p);
+        if (root is StatusMark) root.BackColor = p["Background"];
+        if (root is ThemeProgressBar progress) progress.ApplyPalette(p);
+        if (root is LogScrollBar scroll) scroll.ApplyPalette(p);
+        if (root is ThemeButton button) button.ApplyPalette(p);
+        if (root is OptionCheckBox option) { option.BackColor = p["Surface"]; option.ApplyPalette(p); }
         foreach (Control child in root.Controls) Apply(child, p);
         switch (role)
         {
-            case "header": root.BackColor = p["Header"]; break;
-            case "stripe": root.BackColor = p["Stripe"]; break;
-            case "section": root.BackColor = p["Surface"]; break;
-            case "title": root.ForeColor = p["HeaderText"]; break;
-            case "subtitle": root.ForeColor = p["HeaderMuted"]; break;
+            case "cardbody": root.BackColor = p["Surface"]; break;
+            case "loglayout": root.BackColor = p["Log"]; break;
             case "muted": root.ForeColor = p["Muted"]; break;
             case "log": root.BackColor = p["Log"]; root.ForeColor = p["LogText"]; break;
         }
         root.Invalidate();
     }
 
-    public static void Status(Label label, ThemePalette p, string kind)
+    public static void Status(Label label, StatusMark mark, ThemePalette p, string kind)
     {
         string key = kind switch { "Success" => "Success", "Warnings" => "Warning", "Failed" => "Failed", "Running" => "Running", _ => "Ready" };
-        label.BackColor = p[key + "Back"]; label.ForeColor = p[key + "Text"];
+        label.ForeColor = p[key + "Text"];
+        mark.SetColor(p[key + "Text"]);
     }
+
     public static void TitleBar(Form form, bool dark)
     {
         if (!form.IsHandleCreated) return;

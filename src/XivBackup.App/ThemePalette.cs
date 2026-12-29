@@ -1,5 +1,3 @@
-using System.Drawing;
-
 namespace XivBackup.App;
 
 internal sealed class ThemePalette
@@ -9,25 +7,26 @@ internal sealed class ThemePalette
     ThemePalette(string name, Dictionary<string, string> values)
     { Name = name; colors = values.ToDictionary(p => p.Key, p => ColorTranslator.FromHtml(p.Value)); }
     public Color this[string key] => colors[key];
+
     public static ThemePalette For(string theme) => theme == "Dark" ? new("Dark", new()
     {
-        ["Background"]="#070B10", ["Surface"]="#101822", ["Input"]="#0A1119", ["Ink"]="#F2F6FC",
-        ["Muted"]="#BDCBD9", ["Border"]="#566A82", ["Accent"]="#43D5C5", ["PrimaryText"]="#08211E",
-        ["Hover"]="#26384A", ["PrimaryHover"]="#75E4D8", ["Header"]="#0E1621", ["Stripe"]="#43D5C5",
-        ["HeaderText"]="#FFFFFF", ["HeaderMuted"]="#BDCBD9", ["HeaderButton"]="#223247",
-        ["DisabledBack"]="#192432", ["DisabledText"]="#B3C3D4", ["Log"]="#05080D", ["LogText"]="#E2EDF7",
-        ["ReadyBack"]="#1F3042", ["ReadyText"]="#F2F6FC", ["SuccessBack"]="#143729", ["SuccessText"]="#A6F0BE",
-        ["WarningBack"]="#3B2E13", ["WarningText"]="#FFE29A", ["FailedBack"]="#402029", ["FailedText"]="#FFC0C9",
-        ["RunningBack"]="#172F46", ["RunningText"]="#B9E2FF"
+        ["Background"]="#10111B", ["Surface"]="#191B29", ["Input"]="#131521",
+        ["Ink"]="#F1F0FF", ["Muted"]="#B3B6CD", ["Border"]="#303449", ["BorderStrong"]="#555C78",
+        ["Accent"]="#AAA5FF", ["PrimaryText"]="#171330", ["Hover"]="#292B43", ["PrimaryHover"]="#C0BCFF",
+        ["BrandStart"]="#514BC6", ["BrandEnd"]="#8276E8",
+        ["DisabledBack"]="#202235", ["DisabledText"]="#A9ADC7",
+        ["Log"]="#10121D", ["LogText"]="#D8DBF2",
+        ["ReadyText"]="#BDB9FF", ["SuccessText"]="#8DE2B1", ["WarningText"]="#F4CF82",
+        ["FailedText"]="#FFA9B8", ["RunningText"]="#BDB9FF"
     }) : new("Light", new()
     {
-        ["Background"]="#F2F5F8", ["Surface"]="#FFFFFF", ["Input"]="#FFFFFF", ["Ink"]="#1C2B3D",
-        ["Muted"]="#4E6072", ["Border"]="#D1DBE4", ["Accent"]="#006F79", ["PrimaryText"]="#FFFFFF",
-        ["Hover"]="#E2EEF1", ["PrimaryHover"]="#005B64", ["Header"]="#1C2B3D", ["Stripe"]="#2CC5BE",
-        ["HeaderText"]="#FFFFFF", ["HeaderMuted"]="#B9CCDA", ["HeaderButton"]="#304457",
-        ["DisabledBack"]="#EDF1F5", ["DisabledText"]="#526578", ["Log"]="#1C2B3D", ["LogText"]="#DCE8F1",
-        ["ReadyBack"]="#E1E9EF", ["ReadyText"]="#1C2B3D", ["SuccessBack"]="#DCF5E0", ["SuccessText"]="#185C26",
-        ["WarningBack"]="#FFF3CD", ["WarningText"]="#856404", ["FailedBack"]="#F8D7DA", ["FailedText"]="#721C24",
-        ["RunningBack"]="#D9EDF7", ["RunningText"]="#145380"
+        ["Background"]="#F3F4F9", ["Surface"]="#FFFFFF", ["Input"]="#F8F9FD",
+        ["Ink"]="#24243B", ["Muted"]="#555A75", ["Border"]="#DFE2EE", ["BorderStrong"]="#AEB4CB",
+        ["Accent"]="#514BC6", ["PrimaryText"]="#FFFFFF", ["Hover"]="#ECEBFF", ["PrimaryHover"]="#423BB1",
+        ["BrandStart"]="#514BC6", ["BrandEnd"]="#8276E8",
+        ["DisabledBack"]="#EEF0F6", ["DisabledText"]="#626780",
+        ["Log"]="#202238", ["LogText"]="#E0E2F8",
+        ["ReadyText"]="#514BC6", ["SuccessText"]="#207348", ["WarningText"]="#855600",
+        ["FailedText"]="#A72740", ["RunningText"]="#514BC6"
     });
 }
