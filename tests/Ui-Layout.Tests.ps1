@@ -26,6 +26,24 @@ function Update-TestLayout {
     foreach ($child in $Control.Controls) { Update-TestLayout $child }
 }
 
+function Get-TestLuminance {
+    param([System.Drawing.Color]$Color)
+    $channels = foreach ($component in @($Color.R, $Color.G, $Color.B)) {
+        $value = $component / 255.0
+        if ($value -le 0.04045) { $value / 12.92 }
+        else { [Math]::Pow((($value + 0.055) / 1.055), 2.4) }
+    }
+    return (0.2126 * $channels[0] + 0.7152 * $channels[1] + 0.0722 * $channels[2])
+}
+
+function Assert-TestContrast {
+    param([System.Drawing.Color]$Foreground, [System.Drawing.Color]$Background, [string]$Pair)
+    $first = Get-TestLuminance $Foreground
+    $second = Get-TestLuminance $Background
+    $ratio = ([Math]::Max($first, $second) + 0.05) / ([Math]::Min($first, $second) + 0.05)
+    if ($ratio -lt 4.5) { throw "Insufficient text contrast for $Pair." }
+}
+
 try {
     . ([scriptblock]::Create($source.Substring($start, $end - $start)))
     $previousPathWidth = 0
@@ -63,6 +81,18 @@ try {
         if ($btnTheme.Text -ne $expectedButton) { throw "Incorrect theme toggle label for $theme." }
         Write-Output "Theme OK: $theme"
     }
+    $dark = Get-XivBackupPalette 'Dark'
+    foreach ($pair in @(
+        @('Ink', 'Surface'), @('Muted', 'Surface'), @('Ink', 'Input'),
+        @('HeaderText', 'Header'), @('HeaderMuted', 'Header'),
+        @('PrimaryText', 'Accent'), @('LogText', 'Log'),
+        @('ReadyText', 'ReadyBack'), @('SuccessText', 'SuccessBack'),
+        @('WarningText', 'WarningBack'), @('FailedText', 'FailedBack'),
+        @('RunningText', 'RunningBack')
+    )) {
+        Assert-TestContrast $dark[$pair[0]] $dark[$pair[1]] ($pair -join '/')
+    }
+    Write-Output 'Dark theme text contrast OK'
 } finally {
     if ($null -ne $form) { $form.Dispose() }
 }
