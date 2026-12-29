@@ -1,0 +1,36 @@
+using XivBackup.Core;
+
+namespace XivBackup.Tests;
+
+internal static class ConfigTests
+{
+    public static Task LegacyConfigDefaultsToLight()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"ModsDir":"D:\\Mods","IncludeMods":false}""");
+        var config = ConfigStore.Load(temp.Path);
+        Assert.Equal("Light", config.Theme);
+        Assert.Equal(@"D:\Mods", config.ModsDir);
+        Assert.Equal(false, config.IncludeMods);
+        return Task.CompletedTask;
+    }
+    public static Task InvalidThemeDefaultsToLight()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"Theme":"unknown"}""");
+        Assert.Equal("Light", ConfigStore.Load(temp.Path).Theme);
+        return Task.CompletedTask;
+    }
+    public static Task RoundTripPreservesThemeAndPaths()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.Theme = "Dark"; config.ModsDir = @"D:\Mods";
+        ConfigStore.Save(temp.Path, config);
+        var loaded = ConfigStore.Load(temp.Path);
+        Assert.Equal("Dark", loaded.Theme);
+        Assert.Equal(@"D:\Mods", loaded.ModsDir);
+        Assert.True(!File.ReadAllText(Path.Combine(temp.Path, "config.json")).Contains("Override"));
+        return Task.CompletedTask;
+    }
+}

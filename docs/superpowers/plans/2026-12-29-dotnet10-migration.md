@@ -81,6 +81,7 @@
 - [ ] Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/Fixtures/New-ParityFixture.ps1 -Root <temporary-directory>`. Capture the resulting ZIP as the reference. Normalize only line endings, timestamps, temporary path prefixes, and explicitly variable report fields.
 - [ ] Assert camelCase root JSON properties and PascalCase nested mod/collection properties, with arrays for zero, one, and many entries. Compare Markdown and `RESTORE.md` as well as JSON.
 - [ ] Write tests asserting schemaVersion 1, nested arrays for zero/one/many collections, escaped Markdown cells, and orphan inclusion both on and off.
+- [ ] Assert that a generated time of January 2, 2026 at 03:04:05 serializes as the exact string `2026-01-02 03:04:05` under a non-default culture. Format `generatedAt` with invariant culture and `yyyy-MM-dd HH:mm:ss` rather than the default JSON DateTime serializer.
 - [ ] Run `dotnet run --project tests/XivBackup.Tests` and confirm the rendering tests fail.
 - [ ] Implement rendering with the existing JSON property names and Markdown headings/columns. Preserve report counts, warning details, and the restore guide.
 - [ ] Run the test runner and compare the baseline fixtures. Commit renderers and tests.
@@ -93,14 +94,15 @@
 
 **Interfaces**
 - `JustBackupFinder.Find(BackupConfig config, string? overrideFile, DateTime now, Action<string> warn): JustBackupInfo?`
-- `IPreflightProbe` exposes `DirectoryExists(string): bool`, `CanWriteDirectory(string): bool`, `AvailableBytes(string): long?`, and `RunningProcessNames(): IReadOnlyList<string>`. The Windows implementation uses the real filesystem and process list.
+- `IPreflightProbe` exposes `DirectoryExists(string): bool`, `CreateDirectory(string): void`, `CanWriteDirectory(string): bool`, `AvailableBytes(string): long?`, and `RunningProcessNames(): IReadOnlyList<string>`. The Windows implementation uses the real filesystem and process list. The write probe removes its temporary file in `finally`.
 - `Preflight.Check(BackupConfig config, JustBackupInfo? archive, IPreflightProbe probe): PreflightResult`
 - `RunLog` writes timestamped entries and exposes warning/error lists and the log path.
 
 - [ ] Write tests for newest archive selection, configured fallback, missing override, and an archive older than 14 days. Assert explicit overrides do not change saved settings.
 - [ ] Write tests with a fake `IPreflightProbe` for missing required folders, unwritable output, insufficient space, unknown free space, and running game warnings.
+- [ ] Test a missing but creatable output directory, a directory creation failure, and an existing unwritable directory. Assert creation happens before the write probe and disk-space check, and failures prevent ZIP creation.
 - [ ] Run the test runner and confirm discovery/preflight tests fail.
-- [ ] Implement discovery, shared-read SHA-256, preflight checks, and UTF-8 logs. Treat unknown free space as a warning and use the Windows probe in production.
+- [ ] Implement discovery, shared-read SHA-256, preflight checks, and UTF-8 logs. Create missing output directories before probing writability and free space. Treat creation/write failures as fatal and unknown free space as a warning. Use the Windows probe in production.
 - [ ] Run the test runner and commit the passing task.
 
 ### Task 5: Streaming verified backup

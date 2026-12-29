@@ -31,6 +31,7 @@ Port the Windows desktop backup tool to C# and .NET 10 so it starts directly as 
 - Default the data directory to the executable directory, as with the portable scripts. Support `--data-dir <path>` for explicit portable settings, logs, and default output. Existing explicit paths in config take precedence.
 - Resolve the executable directory with `AppContext.BaseDirectory`, including in single-file builds. A published executable in a build folder will not automatically find the repository's config. Use `XivBackup.exe --data-dir "C:\Dev\XivBackup"` to reuse it, or copy `config.json` beside the executable for a separate portable installation. Do not silently search parent directories.
 - Preserve archive entry names and schema version 1 for `manifest/mods.json`, including nested collection fields and orphan counts. Preserve Markdown headings, columns, and explicit collection status semantics. Timestamps may vary by run.
+- Serialize `generatedAt` as a string formatted `yyyy-MM-dd HH:mm:ss` with invariant culture, matching the PowerShell output.
 - Preserve raw Penumbra and Dalamud files byte-for-byte, the latest or explicitly selected JustBackup archive, `manifest/backup-report.txt`, and `RESTORE.md`. The orphan toggle affects generated manifests only.
 - Compare representative outputs with the PowerShell implementation using fixtures. Document any unavoidable differences before changing the format.
 
@@ -40,6 +41,7 @@ Port the Windows desktop backup tool to C# and .NET 10 so it starts directly as 
 - Read Penumbra collections and explicit settings with ordinal folder-key matching. Track orphan entries separately and include them in manifests only when selected.
 - Find the newest JustBackup archive in the configured search folder, with the existing configured-path fallback and one-run override. Warn when missing or older than 14 days.
 - Preflight required directories, output writability and available disk space. Running FFXIV or XIVLauncher produces a warning and allows the backup to continue.
+- Create the configured output directory if it is missing, then probe writability with a temporary file removed in cleanup. A directory creation or write failure is fatal and must leave no partial archive.
 - Stream entries into a temporary ZIP in the output directory. Verify every written entry by reading it back and comparing its length and SHA-256 with the bytes written. Rename only after verification. Remove the temporary file on failure or cancellation; never overwrite an existing final archive.
 - Open optional sources before creating their ZIP entries. An open failure can be skipped with a warning when usable payload remains. A read or write failure after an entry starts aborts the entire temporary archive, since ZIP creation cannot discard that entry safely. Cancellation also aborts and cleans up.
 - Generate the report last from the entries successfully written, including skipped-source warnings and actual component counts. Verify the report along with the other entries. No usable data, output failure, or verification failure returns a failed result. Preserve success, warning, and failure exit/status meanings.
