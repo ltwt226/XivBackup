@@ -44,6 +44,25 @@ function Assert-TestContrast {
     if ($ratio -lt 4.5) { throw "Insufficient text contrast for $Pair." }
 }
 
+function Assert-DisabledButtonRendering {
+    param([System.Windows.Forms.Button]$Button)
+    $bitmap = New-Object System.Drawing.Bitmap($Button.Width, $Button.Height)
+    try {
+        $Button.DrawToBitmap($bitmap, (New-Object System.Drawing.Rectangle(0, 0, $Button.Width, $Button.Height)))
+        $background = $Button.DisabledBackColor.ToArgb()
+        if ($bitmap.GetPixel(3, 3).ToArgb() -ne $background) { throw 'Disabled button background was not painted.' }
+        $textPixels = 0
+        for ($x = 5; $x -lt ($Button.Width - 5); $x++) {
+            for ($y = 5; $y -lt ($Button.Height - 5); $y++) {
+                if ($bitmap.GetPixel($x, $y).ToArgb() -eq $Button.DisabledTextColor.ToArgb()) { $textPixels++ }
+            }
+        }
+        if ($textPixels -eq 0) { throw 'Disabled button text was not painted.' }
+    } finally {
+        $bitmap.Dispose()
+    }
+}
+
 try {
     . ([scriptblock]::Create($source.Substring($start, $end - $start)))
     $previousPathWidth = 0
@@ -79,13 +98,16 @@ try {
         }
         $expectedButton = if ($theme -eq 'Dark') { 'Light mode' } else { 'Dark mode' }
         if ($btnTheme.Text -ne $expectedButton) { throw "Incorrect theme toggle label for $theme." }
+        Assert-TestContrast $btnOpenLog.DisabledTextColor $btnOpenLog.DisabledBackColor "Disabled button ($theme)"
+        if ($btnOpenLog.Enabled) { throw 'Open Log should start disabled.' }
+        Assert-DisabledButtonRendering $btnOpenLog
         Write-Output "Theme OK: $theme"
     }
     $dark = Get-XivBackupPalette 'Dark'
     foreach ($pair in @(
         @('Ink', 'Surface'), @('Muted', 'Surface'), @('Ink', 'Input'),
         @('HeaderText', 'Header'), @('HeaderMuted', 'Header'),
-        @('PrimaryText', 'Accent'), @('LogText', 'Log'),
+        @('PrimaryText', 'Accent'), @('LogText', 'Log'), @('DisabledText', 'DisabledBack'),
         @('ReadyText', 'ReadyBack'), @('SuccessText', 'SuccessBack'),
         @('WarningText', 'WarningBack'), @('FailedText', 'FailedBack'),
         @('RunningText', 'RunningBack')

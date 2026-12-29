@@ -3,15 +3,48 @@ function ConvertTo-XivBackupColor {
     return [System.Drawing.ColorTranslator]::FromHtml($Hex)
 }
 
+function Initialize-XivBackupButtonType {
+    if ('XivBackup.ThemeButton' -as [type]) { return }
+    Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace XivBackup {
+    public class ThemeButton : Button {
+        public Color DisabledBackColor { get; set; }
+        public Color DisabledTextColor { get; set; }
+        public Color DisabledBorderColor { get; set; }
+
+        protected override void OnPaint(PaintEventArgs e) {
+            if (Enabled) {
+                base.OnPaint(e);
+                return;
+            }
+            using (var background = new SolidBrush(DisabledBackColor))
+            using (var border = new Pen(DisabledBorderColor)) {
+                e.Graphics.FillRectangle(background, ClientRectangle);
+                if (Width > 1 && Height > 1)
+                    e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            }
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle,
+                DisabledTextColor, TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                TextFormatFlags.EndEllipsis);
+        }
+    }
+}
+'@
+}
+
 function Get-XivBackupPalette {
     param([string]$Theme = 'Light')
 
     if ($Theme -eq 'Dark') {
         $colors = @{
             Name = 'Dark'
-            Background = '#0B1017'
-            Surface = '#141D28'
-            Input = '#0E151E'
+            Background = '#070B10'
+            Surface = '#101822'
+            Input = '#0A1119'
             Ink = '#F2F6FC'
             Muted = '#BDCBD9'
             Border = '#566A82'
@@ -24,7 +57,10 @@ function Get-XivBackupPalette {
             HeaderText = '#FFFFFF'
             HeaderMuted = '#BDCBD9'
             HeaderButton = '#223247'
-            Log = '#070C12'
+            DisabledBack = '#192432'
+            DisabledText = '#B3C3D4'
+            DisabledBorder = '#566A82'
+            Log = '#05080D'
             LogText = '#E2EDF7'
             ReadyBack = '#1F3042'
             ReadyText = '#F2F6FC'
@@ -55,6 +91,9 @@ function Get-XivBackupPalette {
             HeaderText = '#FFFFFF'
             HeaderMuted = '#B9CCDA'
             HeaderButton = '#304457'
+            DisabledBack = '#EDF1F5'
+            DisabledText = '#526578'
+            DisabledBorder = '#C0CBD5'
             Log = '#1C2B3D'
             LogText = '#DCE8F1'
             ReadyBack = '#E1E9EF'
@@ -80,6 +119,12 @@ function Set-XivBackupButtonColors {
     param([System.Windows.Forms.Button]$Button, $Palette, [bool]$Primary = $false)
     $Button.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
     $Button.Cursor = [System.Windows.Forms.Cursors]::Hand
+    if ($null -ne $Button.PSObject.Properties['DisabledTextColor']) {
+        $Button.DisabledBackColor = $Palette.DisabledBack
+        $Button.DisabledTextColor = $Palette.DisabledText
+        $Button.DisabledBorderColor = $Palette.DisabledBorder
+        $Button.Invalidate()
+    }
     if ($Primary) {
         $Button.BackColor = $Palette.Accent
         $Button.ForeColor = $Palette.PrimaryText

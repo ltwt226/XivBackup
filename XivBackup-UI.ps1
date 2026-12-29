@@ -51,6 +51,7 @@ $script:LastLogPath = ''
 $script:LastZipPath = ''
 
 # Build Form
+Initialize-XivBackupButtonType
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'XivBackup'
 $form.ClientSize = New-Object System.Drawing.Size(860, 760)
@@ -167,7 +168,7 @@ $themeArea.Dock = [System.Windows.Forms.DockStyle]::Right
 $themeArea.Width = 156
 $themeArea.Padding = New-Object System.Windows.Forms.Padding(0, 22, 24, 22)
 [void]$header.Controls.Add($themeArea)
-$btnTheme = New-Object System.Windows.Forms.Button
+$btnTheme = New-Object XivBackup.ThemeButton
 $btnTheme.Dock = [System.Windows.Forms.DockStyle]::Fill
 $btnTheme.Margin = New-Object System.Windows.Forms.Padding(0)
 $btnTheme.TabIndex = 0
@@ -206,7 +207,7 @@ function New-PathRow {
     $tb.Margin = New-Object System.Windows.Forms.Padding(0, 3, 10, 3)
     [void]$paths.Body.Controls.Add($tb, 1, $Row)
 
-    $btn = New-Object System.Windows.Forms.Button
+    $btn = New-Object XivBackup.ThemeButton
     $btn.Text = 'Browse'
     $btn.Dock = [System.Windows.Forms.DockStyle]::Fill
     $btn.Margin = New-Object System.Windows.Forms.Padding(0, 3, 0, 3)
@@ -283,14 +284,14 @@ foreach ($width in @(156, 112, 100)) {
 Add-LayoutColumn $actions ([System.Windows.Forms.SizeType]::Percent) 100
 Add-LayoutRow $actions ([System.Windows.Forms.SizeType]::Percent) 100
 
-$btnRun = New-Object System.Windows.Forms.Button
+$btnRun = New-Object XivBackup.ThemeButton
 $btnRun.Text = 'Create Backup'
 $btnRun.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
 Set-BackupButtonStyle -Button $btnRun -Primary $true
-$btnOpenOut = New-Object System.Windows.Forms.Button
+$btnOpenOut = New-Object XivBackup.ThemeButton
 $btnOpenOut.Text = 'Open Output'
 Set-BackupButtonStyle -Button $btnOpenOut
-$btnOpenLog = New-Object System.Windows.Forms.Button
+$btnOpenLog = New-Object XivBackup.ThemeButton
 $btnOpenLog.Text = 'Open Log'
 $btnOpenLog.Enabled = $false
 Set-BackupButtonStyle -Button $btnOpenLog
