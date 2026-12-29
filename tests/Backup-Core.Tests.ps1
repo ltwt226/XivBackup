@@ -337,6 +337,145 @@ try {
         Assert-Equal $pf.RunningProcesses.Count 1
         Assert-True ($logger.Warnings.Count -ge 1) 'Expected running process warning.'
     }
+
+    Write-Output ""
+    Write-Output "=== Task 4 - Verified Zip Builder & End-to-End Invoke-XivBackup ==="
+
+    Test-Case 'Invoke-XivBackup builds verified zip with all components, Unicode entries, and exit code 0' {
+        $heart = [char]0x2665
+        $modsDir = Join-Path $tempRoot 'e2e_mods'
+        $xivDir = Join-Path $tempRoot 'e2e_xiv'
+        $jbDir = Join-Path $tempRoot 'e2e_jb'
+        $outDir = Join-Path $tempRoot 'e2e_out'
+        $logDir = Join-Path $tempRoot 'e2e_logs'
+
+        $m1 = Join-Path $modsDir "[Y$heart] Dress"
+        [System.IO.Directory]::CreateDirectory($m1) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $m1 'meta.json') -Content '{"Name":"Dress","Author":"Bob","Version":"2.0","Website":"https://example.com/d"}'
+
+        $colDir = Join-Path $xivDir 'pluginConfigs\Penumbra\collections'
+        [System.IO.Directory]::CreateDirectory($colDir) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $xivDir 'dalamudConfig.json') -Content '{"DalamudBetaKind":"release"}'
+        Write-Utf8NoBom -LiteralPath (Join-Path $xivDir 'pluginConfigs\Penumbra.json') -Content '{"ModDirectory":"C:\\FFXIV Mods"}'
+        Write-Utf8NoBom -LiteralPath (Join-Path $colDir 'def.json') -Content ("{""Id"":""1"",""Name"":""Default"",""Settings"":{""[Y$heart] Dress"":{""Enabled"":true,""Priority"":5}}}")
+
+        [System.IO.Directory]::CreateDirectory($jbDir) | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $jbDir 'latest.7z'), 'fake-7z-content')
+
+        $cfg = @{
+            ModsDir           = $modsDir
+            XIVLauncherDir    = $xivDir
+            JustBackupDir     = $jbDir
+            OutputDir         = $outDir
+            LogDir            = $logDir
+            IncludeMods       = $true
+            IncludePenumbra   = $true
+            IncludeJustBackup = $true
+            IncludeDalamud    = $true
+        }
+
+        $res = Invoke-XivBackup -Config $cfg -RunningProcessNames @()
+        Assert-Equal $res.Status 'Success'
+        Assert-Equal $res.ExitCode 0
+        Assert-True (Test-Path -LiteralPath $res.ZipPath) 'Output zip missing.'
+        Assert-False (Test-Path -LiteralPath ($res.ZipPath + '.tmp')) 'Temp zip should not remain.'
+
+        $za = [System.IO.Compression.ZipFile]::Open($res.ZipPath, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
+        try {
+            $names = @($za.Entries | ForEach-Object { $_.FullName })
+            Assert-True ($names -contains 'manifest/mods.md') 'Missing manifest/mods.md'
+            Assert-True ($names -contains 'manifest/mods.json') 'Missing manifest/mods.json'
+            Assert-True ($names -contains 'manifest/backup-report.txt') 'Missing manifest/backup-report.txt'
+            Assert-True ($names -contains 'penumbra/Penumbra.json') 'Missing penumbra/Penumbra.json'
+            Assert-True ($names -contains 'penumbra/Penumbra/collections/def.json') 'Missing penumbra collection'
+            Assert-True ($names -contains 'dalamud/dalamudConfig.json') 'Missing dalamud/dalamudConfig.json'
+            Assert-True ($names -contains 'justbackup/latest.7z') 'Missing justbackup/latest.7z'
+            Assert-True ($names -contains 'RESTORE.md') 'Missing RESTORE.md'
+        } finally {
+            $za.Dispose()
+        }
+    }
+
+    Test-Case 'Invoke-XivBackup returns Warnings (1) on malformed meta.json and locked dalamudConfig.json' {
+        $modsDir = Join-Path $tempRoot 'warn_mods'
+        $xivDir = Join-Path $tempRoot 'warn_xiv'
+        $outDir = Join-Path $tempRoot 'warn_out'
+        $logDir = Join-Path $tempRoot 'warn_logs'
+
+        $badMod = Join-Path $modsDir 'BrokenMod'
+        [System.IO.Directory]::CreateDirectory($badMod) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $badMod 'meta.json') -Content '{invalid'
+
+        [System.IO.Directory]::CreateDirectory($xivDir) | Out-Null
+        $lockedFile = Join-Path $xivDir 'dalamudConfig.json'
+        Write-Utf8NoBom -LiteralPath $lockedFile -Content '{}'
+
+        $cfg = @{
+            ModsDir           = $modsDir
+            XIVLauncherDir    = $xivDir
+            JustBackupDir     = (Join-Path $tempRoot 'no_jb')
+            OutputDir         = $outDir
+            LogDir            = $logDir
+            IncludeMods       = $true
+            IncludePenumbra   = $false
+            IncludeJustBackup = $false
+            IncludeDalamud    = $true
+        }
+
+        $lockStream = New-Object System.IO.FileStream($lockedFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        try {
+            $res = Invoke-XivBackup -Config $cfg -RunningProcessNames @()
+        } finally {
+            $lockStream.Dispose()
+        }
+
+        Assert-Equal $res.Status 'Warnings'
+        Assert-Equal $res.ExitCode 1
+        Assert-True (Test-Path -LiteralPath $res.ZipPath) 'Zip should still be produced on warnings.'
+        $logText = [System.IO.File]::ReadAllText($res.LogPath, [System.Text.Encoding]::UTF8)
+        Assert-Match $logText 'close FFXIV'
+    }
+
+    Test-Case 'Invoke-XivBackup returns Failed (2) when no components are enabled and leaves no zip' {
+        $outDir = Join-Path $tempRoot 'fail_out'
+        $logDir = Join-Path $tempRoot 'fail_logs'
+        $cfg = @{
+            ModsDir           = ''
+            XIVLauncherDir    = ''
+            JustBackupDir     = ''
+            OutputDir         = $outDir
+            LogDir            = $logDir
+            IncludeMods       = $false
+            IncludePenumbra   = $false
+            IncludeJustBackup = $false
+            IncludeDalamud    = $false
+        }
+
+        $res = Invoke-XivBackup -Config $cfg -RunningProcessNames @()
+        Assert-Equal $res.Status 'Failed'
+        Assert-Equal $res.ExitCode 2
+        Assert-True (Test-Path -LiteralPath $res.LogPath) 'Log must be preserved on failure.'
+        $zips = @()
+        if (Test-Path -LiteralPath $outDir) {
+            $zips = @(Get-ChildItem -LiteralPath $outDir -Filter '*.zip*')
+        }
+        Assert-Equal $zips.Count 0
+    }
+
+    Test-Case 'New-VerifiedBackupZip cleans up .zip.tmp on failure and leaves no corrupt zip' {
+        $outDir = Join-Path $tempRoot 'zipfail_out'
+        [System.IO.Directory]::CreateDirectory($outDir) | Out-Null
+        $zipPath = Join-Path $outDir 'should_fail.zip'
+        $logger = New-RunLogger -LogDirectory (Join-Path $tempRoot 'zipfail_logs')
+
+        $res = New-VerifiedBackupZip -OutputZipPath $zipPath -TextEntries @() -FileEntries @(
+            @{ EntryName = 'missing/file.bin'; SourcePath = (Join-Path $tempRoot 'no_such_file.bin'); Compression = 'Optimal'; Required = $true }
+        ) -Logger $logger
+
+        Assert-False $res.Success 'Expected failure for missing required file.'
+        Assert-False (Test-Path -LiteralPath $zipPath) 'Final zip must not exist.'
+        Assert-False (Test-Path -LiteralPath ($zipPath + '.tmp')) 'Temp zip must be deleted.'
+    }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

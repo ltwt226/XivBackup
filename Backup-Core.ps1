@@ -975,3 +975,427 @@ Open `manifest/mods.md` (or `manifest/mods.json`) to see each mod's real name, a
 **Important:** Penumbra links saved priorities and selected options to each mod's **exact folder name** in `C:\FFXIV Mods`. Restore or rename re-downloaded mod folders to match the `Exact Folder` column in `manifest/mods.md`.
 "@
 }
+
+function Remove-TempFileSafe {
+    param([string]$LiteralPath)
+    if ([string]::IsNullOrEmpty($LiteralPath)) { return }
+    try {
+        if ([System.IO.File]::Exists($LiteralPath)) {
+            [System.IO.File]::SetAttributes($LiteralPath, [System.IO.FileAttributes]::Normal)
+            [System.IO.File]::Delete($LiteralPath)
+        }
+    } catch {
+        # Never mask original fatal error during cleanup
+    }
+}
+
+function New-VerifiedBackupZip {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$OutputZipPath,
+
+        [array]$TextEntries = @(),
+
+        [array]$FileEntries = @(),
+
+        [object]$Logger = $null
+    )
+
+    $tmpZipPath = $OutputZipPath + '.tmp'
+    Remove-TempFileSafe -LiteralPath $tmpZipPath
+
+    $outParent = [System.IO.Path]::GetDirectoryName($OutputZipPath)
+    if (-not [string]::IsNullOrEmpty($outParent) -and -not [System.IO.Directory]::Exists($outParent)) {
+        [System.IO.Directory]::CreateDirectory($outParent) | Out-Null
+    }
+
+    $zipStream = $null
+    $archive = $null
+    $addedCount = 0
+
+    try {
+        $zipStream = New-Object System.IO.FileStream(
+            $tmpZipPath,
+            [System.IO.FileMode]::CreateNew,
+            [System.IO.FileAccess]::ReadWrite,
+            [System.IO.FileShare]::None
+        )
+        $archive = New-Object System.IO.Compression.ZipArchive(
+            $zipStream,
+            [System.IO.Compression.ZipArchiveMode]::Create,
+            $false,
+            [System.Text.Encoding]::UTF8
+        )
+
+        foreach ($te in $TextEntries) {
+            $entryName = ([string]$te.EntryName) -replace '\\', '/'
+            $entry = $archive.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+            $entryStream = $entry.Open()
+            try {
+                $bytes = $script:Utf8NoBom.GetBytes([string]$te.Content)
+                $entryStream.Write($bytes, 0, $bytes.Length)
+            } finally {
+                $entryStream.Dispose()
+            }
+            $addedCount++
+        }
+
+        foreach ($fe in $FileEntries) {
+            $entryName = ([string]$fe.EntryName) -replace '\\', '/'
+            $srcPath = [string]$fe.SourcePath
+            $compLevel = [System.IO.Compression.CompressionLevel]::Optimal
+            if ($fe.Compression -eq 'NoCompression') {
+                $compLevel = [System.IO.Compression.CompressionLevel]::NoCompression
+            }
+            $isRequired = [bool]($fe.Required -eq $true)
+
+            $srcStream = $null
+            try {
+                $srcStream = New-Object System.IO.FileStream(
+                    $srcPath,
+                    [System.IO.FileMode]::Open,
+                    [System.IO.FileAccess]::Read,
+                    [System.IO.FileShare]::ReadWrite
+                )
+            } catch [System.IO.IOException] {
+                $msg = "File is in use or unreadable (close FFXIV/XIVLauncher and retry): '$srcPath' - $($_.Exception.Message)"
+                if ($isRequired) { throw $msg }
+                if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+                continue
+            } catch [System.UnauthorizedAccessException] {
+                $msg = "Access denied reading '$srcPath' (close FFXIV/XIVLauncher or check permissions): $($_.Exception.Message)"
+                if ($isRequired) { throw $msg }
+                if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+                continue
+            }
+
+            try {
+                $entry = $archive.CreateEntry($entryName, $compLevel)
+                $entryStream = $entry.Open()
+                try {
+                    $srcStream.CopyTo($entryStream, 65536)
+                } finally {
+                    $entryStream.Dispose()
+                }
+                $addedCount++
+            } finally {
+                $srcStream.Dispose()
+            }
+        }
+
+        $archive.Dispose()
+        $archive = $null
+        $zipStream.Dispose()
+        $zipStream = $null
+
+        if ($addedCount -eq 0) {
+            throw 'No entries were added to the backup archive.'
+        }
+
+        # Verify every entry payload by stream-reading it completely
+        $verifyZip = [System.IO.Compression.ZipFile]::Open(
+            $tmpZipPath,
+            [System.IO.Compression.ZipArchiveMode]::Read,
+            [System.Text.Encoding]::UTF8
+        )
+        $buffer = New-Object byte[] 65536
+        $verifiedCount = 0
+        try {
+            foreach ($ve in $verifyZip.Entries) {
+                $vs = $ve.Open()
+                try {
+                    while ($vs.Read($buffer, 0, $buffer.Length) -gt 0) { }
+                } finally {
+                    $vs.Dispose()
+                }
+                $verifiedCount++
+            }
+        } finally {
+            $verifyZip.Dispose()
+        }
+
+        if ($verifiedCount -ne $addedCount) {
+            throw "Zip verification mismatch: expected $addedCount entries, verified $verifiedCount."
+        }
+
+        if ($null -ne $Logger) {
+            $Logger.Log('INFO', "Verified backup archive integrity: $verifiedCount entry/entries read cleanly.")
+        }
+
+        if ([System.IO.File]::Exists($OutputZipPath)) {
+            Remove-TempFileSafe -LiteralPath $OutputZipPath
+        }
+        [System.IO.File]::Move($tmpZipPath, $OutputZipPath)
+
+        $finalInfo = New-Object System.IO.FileInfo($OutputZipPath)
+        return [pscustomobject]@{
+            Success      = $true
+            ZipPath      = $OutputZipPath
+            EntryCount   = $verifiedCount
+            SizeBytes    = [long]$finalInfo.Length
+            ErrorMessage = ''
+        }
+    } catch {
+        $errMsg = $_.Exception.Message
+        if ($null -ne $archive) { try { $archive.Dispose() } catch { } }
+        if ($null -ne $zipStream) { try { $zipStream.Dispose() } catch { } }
+        Remove-TempFileSafe -LiteralPath $tmpZipPath
+        if ($null -ne $Logger) {
+            $Logger.Log('ERROR', "Failed to build/verify zip archive '$OutputZipPath': $errMsg")
+        }
+        return [pscustomobject]@{
+            Success      = $false
+            ZipPath      = $null
+            EntryCount   = 0
+            SizeBytes    = 0L
+            ErrorMessage = $errMsg
+        }
+    }
+}
+
+function Invoke-XivBackup {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]$Config,
+
+        [AllowEmptyString()]
+        [string]$OverrideJustBackupFile = '',
+
+        [string[]]$RunningProcessNames = $null,
+
+        [scriptblock]$LogCallback = $null,
+
+        [scriptblock]$ProgressCallback = $null
+    )
+
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $logDir = [string]$Config.LogDir
+    if ([string]::IsNullOrWhiteSpace($logDir)) {
+        $baseDir = $PSScriptRoot
+        if ([string]::IsNullOrEmpty($baseDir)) { $baseDir = (Get-Location).Path }
+        $logDir = Join-Path $baseDir 'logs'
+    }
+
+    $logger = New-RunLogger -LogDirectory $logDir -Callback $LogCallback
+    $logger.Log('INFO', 'Starting XivBackup run.')
+
+    $reportProgress = {
+        param([string]$Msg)
+        if ($null -ne $ProgressCallback) {
+            try { & $ProgressCallback $Msg } catch { }
+        }
+    }
+
+    try {
+        # Discover JustBackup early so preflight can check disk space against its size
+        $justBackupInfo = $null
+        if ([bool]$Config.IncludeJustBackup) {
+            & $reportProgress 'Locating latest JustBackup archive...'
+            $justBackupInfo = Find-LatestJustBackupArchive `
+                -JustBackupDir ([string]$Config.JustBackupDir) `
+                -XIVLauncherDir ([string]$Config.XIVLauncherDir) `
+                -OverrideFile $OverrideJustBackupFile `
+                -StaleDays 14 `
+                -Logger $logger
+        }
+
+        & $reportProgress 'Running pre-flight checks...'
+        $preflight = Invoke-PreflightChecks `
+            -Config $Config `
+            -JustBackupInfo $justBackupInfo `
+            -RunningProcessNames $RunningProcessNames `
+            -Logger $logger
+
+        if (-not $preflight.CanProceed) {
+            $sw.Stop()
+            return [pscustomobject]@{
+                Status          = 'Failed'
+                ExitCode        = 2
+                ZipPath         = $null
+                LogPath         = $logger.LogPath
+                WarningCount    = $logger.Warnings.Count
+                ErrorCount      = $logger.Errors.Count
+                SummaryMessage  = "Backup failed pre-flight checks: $($preflight.FatalReason)"
+                DurationSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
+                Stats           = @{}
+            }
+        }
+
+        $generatedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        $stamp = (Get-Date).ToString('yyyy-MM-dd_HHmmss')
+        $zipName = "FFXIV-Backup-$stamp.zip"
+        $outputZipPath = Join-Path ([string]$Config.OutputDir) $zipName
+
+        $textEntries = New-Object System.Collections.Generic.List[object]
+        $fileEntries = New-Object System.Collections.Generic.List[object]
+
+        # Penumbra state
+        $penumbraState = $null
+        if (([bool]$Config.IncludePenumbra -or [bool]$Config.IncludeMods) -and [System.IO.Directory]::Exists([string]$Config.XIVLauncherDir)) {
+            & $reportProgress 'Reading Penumbra configuration and collections...'
+            $penumbraState = Get-PenumbraState -XIVLauncherDir ([string]$Config.XIVLauncherDir) -Logger $logger
+        }
+
+        $penumbraFileCount = 0
+        if ([bool]$Config.IncludePenumbra -and $null -ne $penumbraState -and $penumbraState.Available) {
+            foreach ($rf in $penumbraState.RawFiles) {
+                $fileEntries.Add(@{
+                    EntryName   = "penumbra/$($rf.RelativePath)"
+                    SourcePath  = $rf.SourcePath
+                    Compression = 'Optimal'
+                    Required    = $false
+                }) | Out-Null
+                $penumbraFileCount++
+            }
+        }
+
+        # Mod inventory
+        $inventory = $null
+        if ([bool]$Config.IncludeMods -and [System.IO.Directory]::Exists([string]$Config.ModsDir)) {
+            & $reportProgress 'Scanning mod folders and meta.json files...'
+            $inventory = Get-ModInventory -ModsDir ([string]$Config.ModsDir) -PenumbraState $penumbraState -Logger $logger
+            $textEntries.Add(@{
+                EntryName = 'manifest/mods.md'
+                Content   = (Format-ModsMarkdown -Inventory $inventory -GeneratedAt $generatedAt)
+            }) | Out-Null
+            $textEntries.Add(@{
+                EntryName = 'manifest/mods.json'
+                Content   = (Format-ModsJson -Inventory $inventory -GeneratedAt $generatedAt)
+            }) | Out-Null
+            $logger.Log('INFO', "Scanned $($inventory.TotalFolders) mod folder(s), $($inventory.WarningCount) warning(s), $($inventory.Orphans.Count) orphan(s).")
+        }
+
+        # Dalamud config
+        $dalamudIncluded = $false
+        if ([bool]$Config.IncludeDalamud -and [System.IO.Directory]::Exists([string]$Config.XIVLauncherDir)) {
+            $dalamudPath = Join-Path ([string]$Config.XIVLauncherDir) 'dalamudConfig.json'
+            if ([System.IO.File]::Exists($dalamudPath)) {
+                $fileEntries.Add(@{
+                    EntryName   = 'dalamud/dalamudConfig.json'
+                    SourcePath  = $dalamudPath
+                    Compression = 'Optimal'
+                    Required    = $false
+                }) | Out-Null
+                $dalamudIncluded = $true
+            } else {
+                $logger.Log('WARN', "dalamudConfig.json not found at '$dalamudPath'.")
+            }
+        }
+
+        # JustBackup archive
+        $justBackupQueued = $false
+        if ([bool]$Config.IncludeJustBackup -and $null -ne $justBackupInfo -and $justBackupInfo.Found) {
+            $fileEntries.Add(@{
+                EntryName   = "justbackup/$($justBackupInfo.FileName)"
+                SourcePath  = $justBackupInfo.Path
+                Compression = 'NoCompression'
+                Required    = $false
+            }) | Out-Null
+            $justBackupQueued = $true
+        }
+
+        $hasAnyPayload = ($null -ne $inventory) -or ($penumbraFileCount -gt 0) -or $dalamudIncluded -or $justBackupQueued
+        if (-not $hasAnyPayload) {
+            $msg = 'No usable backup data was found across any selected component.'
+            $logger.Log('ERROR', $msg)
+            $sw.Stop()
+            return [pscustomobject]@{
+                Status          = 'Failed'
+                ExitCode        = 2
+                ZipPath         = $null
+                LogPath         = $logger.LogPath
+                WarningCount    = $logger.Warnings.Count
+                ErrorCount      = $logger.Errors.Count
+                SummaryMessage  = $msg
+                DurationSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
+                Stats           = @{}
+            }
+        }
+
+        $summary = @{
+            GeneratedAt       = $generatedAt
+            ModsDir           = [string]$Config.ModsDir
+            XIVLauncherDir    = [string]$Config.XIVLauncherDir
+            OutputZipName     = $zipName
+            TotalMods         = $(if ($null -ne $inventory) { $inventory.TotalFolders } else { 0 })
+            ModWarnings       = $(if ($null -ne $inventory) { $inventory.WarningCount } else { 0 })
+            OrphanCount       = $(if ($null -ne $inventory) { $inventory.Orphans.Count } else { 0 })
+            PenumbraFileCount = $penumbraFileCount
+            DalamudIncluded   = $dalamudIncluded
+            JustBackupInfo    = $justBackupInfo
+            Warnings          = @($logger.Warnings.ToArray())
+        }
+
+        $textEntries.Add(@{
+            EntryName = 'manifest/backup-report.txt'
+            Content   = (Format-BackupReport -Summary $summary)
+        }) | Out-Null
+        $textEntries.Add(@{
+            EntryName = 'RESTORE.md'
+            Content   = (Get-RestoreGuideMarkdown)
+        }) | Out-Null
+
+        & $reportProgress "Creating and verifying $zipName..."
+        $zipRes = New-VerifiedBackupZip `
+            -OutputZipPath $outputZipPath `
+            -TextEntries @($textEntries.ToArray()) `
+            -FileEntries @($fileEntries.ToArray()) `
+            -Logger $logger
+
+        if (-not $zipRes.Success) {
+            $sw.Stop()
+            return [pscustomobject]@{
+                Status          = 'Failed'
+                ExitCode        = 2
+                ZipPath         = $null
+                LogPath         = $logger.LogPath
+                WarningCount    = $logger.Warnings.Count
+                ErrorCount      = $logger.Errors.Count
+                SummaryMessage  = "Archive creation failed: $($zipRes.ErrorMessage)"
+                DurationSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
+                Stats           = $summary
+            }
+        }
+
+        $sw.Stop()
+        $dur = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
+        $status = $(if ($logger.Warnings.Count -gt 0) { 'Warnings' } else { 'Success' })
+        $exitCode = $(if ($logger.Warnings.Count -gt 0) { 1 } else { 0 })
+        $sizeMb = [Math]::Round($zipRes.SizeBytes / 1MB, 2)
+        $summaryMsg = "Created $zipName ($sizeMb MB, $($zipRes.EntryCount) entries) in ${dur}s with $($logger.Warnings.Count) warning(s)."
+        $logger.Log('INFO', $summaryMsg)
+
+        return [pscustomobject]@{
+            Status          = $status
+            ExitCode        = $exitCode
+            ZipPath         = $zipRes.ZipPath
+            LogPath         = $logger.LogPath
+            WarningCount    = $logger.Warnings.Count
+            ErrorCount      = $logger.Errors.Count
+            SummaryMessage  = $summaryMsg
+            DurationSeconds = $dur
+            Stats           = $summary
+        }
+    } catch {
+        $sw.Stop()
+        $line = ''
+        if ($_.InvocationInfo) {
+            $line = " (line $($_.InvocationInfo.ScriptLineNumber))"
+        }
+        $msg = "Unexpected error${line}: $($_.Exception.Message)"
+        $logger.Log('ERROR', $msg)
+        return [pscustomobject]@{
+            Status          = 'Failed'
+            ExitCode        = 2
+            ZipPath         = $null
+            LogPath         = $logger.LogPath
+            WarningCount    = $logger.Warnings.Count
+            ErrorCount      = $logger.Errors.Count
+            SummaryMessage  = $msg
+            DurationSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
+            Stats           = @{}
+        }
+    }
+}
