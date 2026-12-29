@@ -9,7 +9,9 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         LaunchOptions options;
-        try { options = LaunchOptions.Parse(args, AppContext.BaseDirectory); }
+        var installedDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XivBackup");
+        var defaultDataDir = LaunchOptions.DefaultDataDir(AppContext.BaseDirectory, installedDataDir);
+        try { options = LaunchOptions.Parse(args, defaultDataDir); }
         catch (ArgumentException ex) { MessageBox.Show(ex.Message, "XivBackup", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
         using var mutex = new Mutex(true, @"Local\XivBackup_SingleInstance_Mutex", out bool created);
         if (!created) { MessageBox.Show("XivBackup is already running.", "XivBackup", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }

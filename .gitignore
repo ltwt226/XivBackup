@@ -4,3 +4,5 @@ config.json
 .superpowers/
 **/bin/
 **/obj/
+/artifacts/
+/.tools/

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Tools.InnoSetup" Version="6.7.0" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+  </ItemGroup>
+  <Target Name="BuildInstaller">
+    <PropertyGroup>
+      <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..'))</RepoRoot>
+      <PublishDir>$(RepoRoot)\artifacts\publish\win-x64</PublishDir>
+    </PropertyGroup>
+    <RemoveDir Directories="$(PublishDir)" />
+    <Exec Command="dotnet publish &quot;$(RepoRoot)\src\XivBackup.App&quot; -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -p:Version=$(Version) -o &quot;$(PublishDir)&quot;" />
+    <Exec Command="&quot;$(PkgTools_InnoSetup)\tools\ISCC.exe&quot; &quot;$(MSBuildProjectDirectory)\XivBackup.iss&quot;" EnvironmentVariables="XIVBACKUP_VERSION=$(Version)" />
+  </Target>
+</Project>

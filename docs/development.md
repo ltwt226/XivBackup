@@ -17,6 +17,20 @@ dotnet publish src/XivBackup.App -c Release -p:PublishProfile=WinX64
 
 The executable is written to `src/XivBackup.App/bin/Release/net10.0-windows/win-x64/publish`. The app uses `AppContext.BaseDirectory` for its default data directory. Pass `--data-dir <path>` to use an isolated settings and log directory.
 
+## Build the Windows installer
+
+On 64-bit Windows with the .NET 10 SDK, run the following from the repository root
+
+```text
+dotnet build installer/XivBackup.Installer.csproj -c Release -t:BuildInstaller
+```
+
+The build restores the pinned Inno Setup compiler from NuGet, publishes a self-contained app and writes `artifacts/installer/XivBackup-Setup-win-x64.exe`. The generated `artifacts` directory can be removed between builds. Inno Setup is free for non-commercial use and requires a license for commercial use. See the [Inno Setup licensing page](https://jrsoftware.org/inno-setup/purchase).
+
+The installer installs for the current user without administrator access. Its marker file makes the app use `%LOCALAPPDATA%\XivBackup` for settings, logs and default output. Portable builds retain their existing behavior. Uninstalling removes the program and shortcuts while preserving user data.
+
+The **Windows installer** GitHub Actions workflow can be run manually to produce a build artifact. Pushing a tag such as `v1.2.3` builds the matching version and attaches the setup file to a GitHub Release. Local builds use the version in `Directory.Build.props`, which can be overridden with `-p:Version=1.2.3`.
+
 ## Tests
 
 ```text

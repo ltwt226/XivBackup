@@ -2,6 +2,11 @@ namespace XivBackup.Core;
 
 public sealed record LaunchOptions(string DataDir)
 {
+    public const string InstalledMarkerFileName = ".xivbackup-installed";
+
+    public static string DefaultDataDir(string baseDir, string installedDataDir) =>
+        File.Exists(Path.Combine(baseDir, InstalledMarkerFileName)) ? installedDataDir : baseDir;
+
     public static LaunchOptions Parse(string[] args, string baseDir)
     {
         if (args.Length == 0) return new(Path.GetFullPath(baseDir));

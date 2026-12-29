@@ -4,6 +4,17 @@ namespace XivBackup.Tests;
 
 internal static class ConfigTests
 {
+    public static Task InstalledAndPortableDataLocations()
+    {
+        using var temp = new TempDirectory();
+        var installedData = Path.Combine(temp.Path, "user-data");
+        Assert.Equal(temp.Path, LaunchOptions.DefaultDataDir(temp.Path, installedData));
+        File.WriteAllText(Path.Combine(temp.Path, LaunchOptions.InstalledMarkerFileName), "installed");
+        Assert.Equal(installedData, LaunchOptions.DefaultDataDir(temp.Path, installedData));
+        Assert.Equal(temp.Path, LaunchOptions.Parse(["--data-dir", temp.Path], installedData).DataDir);
+        return Task.CompletedTask;
+    }
+
     public static Task LaunchOptionsResolvePaths()
     {
         using var temp = new TempDirectory();

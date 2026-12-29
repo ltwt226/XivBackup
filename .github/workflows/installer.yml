@@ -1,0 +1,63 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run tests
+        run: dotnet run --project tests/XivBackup.Tests -c Release
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $versionArgs = @()
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+)$') {
+              throw 'Release tags must use the form v1.2.3.'
+            }
+            $versionArgs = @("-p:Version=$($Matches[1])")
+          }
+          dotnet build installer/XivBackup.Installer.csproj -c Release -t:BuildInstaller @versionArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XivBackup-Windows-Installer
+          path: artifacts/installer/XivBackup-Setup-win-x64.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: XivBackup-Windows-Installer
+          path: artifacts/installer
+      - name: Publish release installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME artifacts/installer/XivBackup-Setup-win-x64.exe --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME artifacts/installer/XivBackup-Setup-win-x64.exe --verify-tag --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
