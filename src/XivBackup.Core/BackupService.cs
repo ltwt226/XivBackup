@@ -65,16 +65,18 @@ public sealed class BackupService
             var result = await writer.WriteAsync(Path.Combine(config.OutputDir, name), items, summary =>
             {
                 if (!summary.EntryNames.Any(n => n != "RESTORE.md")) throw new IOException("No usable backup data was found.");
-                foreach (var warning in summary.SkippedWarnings) Warn(warning);
                 var entries = summary.EntryNames;
-                var report = new BackupReport(generated, config.ModsDir, config.XIVLauncherDir, name,
+                var jbDigest = jb is null ? null : summary.Digests.FirstOrDefault(d => d.Name == "justbackup/" + jb.FileName);
+                var writtenJb = jbDigest is null ? null : jb! with { SizeBytes = jbDigest.Length, Sha256 = jbDigest.Sha256 };
+                var report = new BackupReport(generated, config.ModsDir, config.XIVLauncherDir, summary.OutputFileName,
                     inventory?.TotalFolders ?? 0, inventory?.WarningCount ?? 0, inventory?.Orphans.Count ?? 0,
                     entries.Count(n => n.StartsWith("penumbra/", StringComparison.Ordinal)),
                     entries.Contains("dalamud/dalamudConfig.json"),
-                    entries.Any(n => n.StartsWith("justbackup/", StringComparison.Ordinal)) ? jb : null,
-                    log.Warnings.ToArray(), log.Errors.ToArray(), watch.Elapsed.TotalSeconds);
+                    writtenJb,
+                    log.Warnings.Concat(summary.SkippedWarnings).ToArray(), log.Errors.ToArray(), watch.Elapsed.TotalSeconds);
                 return ReportRenderer.Render(report);
             }, cancellationToken);
+            foreach (var warning in result.Summary.SkippedWarnings) Warn(warning);
             log.Write("INFO", $"Verified backup: {result.Path}");
             return new(log.Warnings.Count == 0 ? "Success" : "Warnings", log.Warnings.Count == 0 ? 0 : 1,
                 result.Path, log.Path, $"Backup saved to {result.Path}", log.Warnings.Count, log.Errors.Count, watch.Elapsed.TotalSeconds);

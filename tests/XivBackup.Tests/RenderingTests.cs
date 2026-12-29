@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 using XivBackup.Core;
 
 namespace XivBackup.Tests;
@@ -20,6 +21,29 @@ internal static class RenderingTests
         var md = ManifestRenderer.Markdown(inv, date, true);
         Assert.True(md.Contains("A\\|B") && md.Contains("Default (On, Prio 10)") && md.Contains("## Orphaned Penumbra Entries"));
         Assert.True(!ManifestRenderer.Markdown(inv, date, false).Contains("## Orphaned Penumbra Entries"));
+        return Task.CompletedTask;
+    }
+
+    public static Task ArrayShapesAndCulture()
+    {
+        var old = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+            foreach (int count in new[] { 0, 1, 3 })
+            {
+                var collections = Enumerable.Range(0, count).Select(i => new CollectionEntry($"Collection {i}", true, i)).ToArray();
+                var mod = new ModEntry("Folder", "Name", "", "", "", "", collections, "OK", "");
+                var inventory = new Inventory(Enumerable.Repeat(mod, count).ToArray(), [], count, 0);
+                using var json = JsonDocument.Parse(ManifestRenderer.Json(inventory, new DateTime(2026, 1, 2, 3, 4, 5), true));
+                var root = json.RootElement;
+                Assert.Equal("2026-01-02 03:04:05", root.GetProperty("generatedAt").GetString());
+                Assert.Equal(count, root.GetProperty("mods").GetArrayLength());
+                Assert.Equal(0, root.GetProperty("orphans").GetArrayLength());
+                if (count > 0) Assert.Equal(count, root.GetProperty("mods")[0].GetProperty("Collections").GetArrayLength());
+            }
+        }
+        finally { CultureInfo.CurrentCulture = old; }
         return Task.CompletedTask;
     }
 }

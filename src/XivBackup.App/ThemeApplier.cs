@@ -14,6 +14,7 @@ internal static class ThemeApplier
         if (root is Form || root is Panel || root is TableLayoutPanel) root.BackColor = p["Background"];
         if (root is Label) root.BackColor = Color.Transparent;
         if (root is TextBox) { root.BackColor = p["Input"]; root.ForeColor = p["Ink"]; }
+        if (root is ThemeProgressBar progress) progress.ApplyPalette(p);
         if (root is CheckBox cb) { cb.BackColor = p["Surface"]; cb.FlatStyle = FlatStyle.Flat; cb.FlatAppearance.CheckedBackColor = p["Accent"]; cb.FlatAppearance.BorderColor = p["Border"]; }
         if (root is ThemeButton b)
         {

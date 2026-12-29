@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Security.Cryptography;
 using XivBackup.Core;
 
 namespace XivBackup.Tests;
@@ -55,6 +56,21 @@ internal static class BackupTests
         await Assert.ThrowsAsync<IOException>(() => new VerifiedZipWriter(verifier: new BrokenVerifier()).WriteAsync(path,
             [new("ok", Content: [1], Required: true)], Report, default));
         Assert.True(!File.Exists(path) && !Directory.EnumerateFiles(temp.Path).Any());
+        await Assert.ThrowsAsync<IOException>(() => new VerifiedZipWriter().WriteAsync(path,
+            [new("required", SourcePath: Path.Combine(temp.Path, "missing"), Required: true)], Report, default));
+        Assert.True(!File.Exists(path) && !Directory.EnumerateFiles(temp.Path).Any());
+    }
+
+    public static async Task NoUsablePayload()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ModsDir = Path.Combine(temp.Path, "missing-mods");
+        config.XIVLauncherDir = Path.Combine(temp.Path, "missing-launcher");
+        config.JustBackupDir = Path.Combine(temp.Path, "missing-jb");
+        var result = await new BackupService().RunAsync(config, null, null, default);
+        Assert.Equal(2, result.ExitCode);
+        Assert.True(result.ZipPath == null && !Directory.EnumerateFiles(config.OutputDir, "*.zip*").Any());
     }
 
     public static async Task CollisionAndCancellation()
@@ -72,6 +88,90 @@ internal static class BackupTests
             Path.Combine(temp.Path, "cancel.zip"), items, Report, cancel.Token));
         Assert.True(!File.Exists(Path.Combine(temp.Path, "cancel.zip")));
         Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+    }
+
+    public static async Task ReportUsesWrittenArchiveAndFilename()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.IncludeMods = config.IncludePenumbra = config.IncludeDalamud = false;
+        config.IncludeJustBackup = true;
+        config.JustBackupDir = Path.Combine(temp.Path, "jb");
+        config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+        Directory.CreateDirectory(config.JustBackupDir);
+        var source = Path.Combine(config.JustBackupDir, "backup.zip");
+        File.WriteAllText(source, "original");
+        var replacement = Encoding.UTF8.GetBytes("updated archive contents");
+        var writer = new VerifiedZipWriter(new ReplacingSource(replacement));
+        var result = await new BackupService(writer: writer).RunAsync(config, null, null, default);
+        Assert.True(result.ZipPath != null);
+        using var zip = ZipFile.OpenRead(result.ZipPath!);
+        using var reader = new StreamReader(zip.GetEntry("manifest/backup-report.txt")!.Open());
+        var report = await reader.ReadToEndAsync();
+        Assert.True(report.Contains($"Size (bytes): {replacement.Length}"));
+        Assert.True(report.Contains(Convert.ToHexStringLower(SHA256.HashData(replacement))));
+
+        var path = Path.Combine(temp.Path, "collision.zip");
+        File.WriteAllText(path, "existing");
+        var collision = await new VerifiedZipWriter().WriteAsync(path, [new("ok", Content: [1])],
+            summary => summary.OutputFileName, default);
+        using var collisionZip = ZipFile.OpenRead(collision.Path);
+        using var collisionReport = new StreamReader(collisionZip.GetEntry("manifest/backup-report.txt")!.Open());
+        Assert.Equal(Path.GetFileName(collision.Path), await collisionReport.ReadToEndAsync());
+    }
+
+    public static async Task MidstreamCancellation()
+    {
+        using var temp = new TempDirectory();
+        using var cancel = new CancellationTokenSource();
+        var path = Path.Combine(temp.Path, "cancel.zip");
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new VerifiedZipWriter(new CancelingSource(cancel))
+            .WriteAsync(path, [new("ok", SourcePath: "unused")], Report, cancel.Token));
+        Assert.True(!Directory.EnumerateFiles(temp.Path).Any());
+    }
+
+    public static async Task CollisionDuringVerification()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "out.zip");
+        var verifier = new CollidingVerifier(path);
+        var result = await new VerifiedZipWriter(verifier: verifier).WriteAsync(path, [new("ok", Content: [1])],
+            summary => summary.OutputFileName, default);
+        Assert.Equal(2, verifier.Calls);
+        Assert.Equal("existing", File.ReadAllText(path));
+        using var zip = ZipFile.OpenRead(result.Path);
+        using var report = new StreamReader(zip.GetEntry("manifest/backup-report.txt")!.Open());
+        Assert.Equal(Path.GetFileName(result.Path), await report.ReadToEndAsync());
+        Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+    }
+
+    sealed class CollidingVerifier(string path) : IZipVerifier
+    {
+        public int Calls { get; private set; }
+        public async Task VerifyAsync(string temporary, IReadOnlyList<EntryDigest> expected, CancellationToken token)
+        {
+            await new ZipVerifier().VerifyAsync(temporary, expected, token);
+            if (++Calls == 1) File.WriteAllText(path, "existing");
+        }
+    }
+
+    sealed class ReplacingSource(byte[] replacement) : IArchiveSource
+    {
+        readonly FileArchiveSource files = new();
+        public Stream OpenRead(ArchiveItem item) => item.EntryName.StartsWith("justbackup/", StringComparison.Ordinal)
+            ? new MemoryStream(replacement, false) : files.OpenRead(item);
+    }
+    sealed class CancelingSource(CancellationTokenSource cancel) : IArchiveSource
+    {
+        public Stream OpenRead(ArchiveItem item) => new CancelingStream(cancel);
+    }
+    sealed class CancelingStream(CancellationTokenSource cancel) : MemoryStream([1, 2, 3])
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            cancel.Cancel();
+            return ValueTask.FromCanceled<int>(token);
+        }
     }
 
     sealed class BrokenSource : IArchiveSource

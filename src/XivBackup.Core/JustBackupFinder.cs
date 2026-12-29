@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace XivBackup.Core;
@@ -49,12 +48,10 @@ public static class JustBackupFinder
         {
             var file = new FileInfo(path);
             if (file.Length == 0) { warn($"Empty JustBackup archive: {path}"); return null; }
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var hash = Convert.ToHexStringLower(SHA256.HashData(stream));
             double age = (now - file.LastWriteTime).TotalDays;
             bool stale = age > 14;
             if (stale) warn($"JustBackup archive is older than 14 days: {path}");
-            return new(path, file.Name, file.Length, file.LastWriteTime, age, stale, hash);
+            return new(path, file.Name, file.Length, file.LastWriteTime, age, stale, "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { warn($"Cannot read JustBackup archive {path}: {ex.Message}"); return null; }

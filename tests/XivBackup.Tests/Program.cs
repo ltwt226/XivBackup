@@ -12,13 +12,20 @@ internal static class Program
             ("Unicode folders and orphans", InventoryTests.UnicodeFoldersAndOrphans),
             ("Invalid metadata remains listed", InventoryTests.InvalidMetadataIsAnEntryWarning),
             ("Manifest preserves timestamp and nested arrays", RenderingTests.ManifestCompatibility),
+            ("Manifest arrays and timestamps are culture independent", RenderingTests.ArrayShapesAndCulture),
             ("JustBackup selects newest and honors override", DiscoveryTests.LatestAndOverride),
+            ("JustBackup uses configured fallback without changing settings", DiscoveryTests.ConfiguredArchiveFallback),
             ("Preflight creates output and rejects failures", DiscoveryTests.OutputPreflight),
             ("ZIP skips unopened optional files and reports actual entries", BackupTests.OptionalSource),
             ("ZIP aborts on midstream and verification failures", BackupTests.FailureCleanup),
+            ("No usable payload fails without an archive", BackupTests.NoUsablePayload),
             ("ZIP preserves existing files and handles cancellation", BackupTests.CollisionAndCancellation),
             ("Backup service produces a usable archive", BackupTests.ServiceEndToEnd),
             ("Launch options resolve portable paths", ConfigTests.LaunchOptionsResolvePaths),
+            ("PowerShell fixture matches .NET archive", ParityTests.PowerShellFixture),
+            ("Report reflects written archive and collision filename", BackupTests.ReportUsesWrittenArchiveAndFilename),
+            ("Midstream cancellation removes partial output", BackupTests.MidstreamCancellation),
+            ("Collision during verification retries with the correct report name", BackupTests.CollisionDuringVerification),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

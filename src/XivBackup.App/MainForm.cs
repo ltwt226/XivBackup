@@ -19,7 +19,7 @@ internal sealed class MainForm : Form
     readonly ThemeButton openOutput = new() { Text = "Open Output", Dock = DockStyle.Fill };
     readonly ThemeButton openLog = new() { Text = "Open Log", Dock = DockStyle.Fill, Enabled = false };
     readonly Label status = new() { Text = "Ready.", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new(12, 0, 12, 0) };
-    readonly ProgressBar progress = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 14 };
+    readonly ThemeProgressBar progress = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 14 };
     readonly TextBox log = new() { Tag = "log", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new("Consolas", 9) };
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;
@@ -97,7 +97,14 @@ internal sealed class MainForm : Form
                 try { Process.Start(start); }
                 catch (System.ComponentModel.Win32Exception ex) { MessageBox.Show(this, ex.Message, "XivBackup"); }
             }
-            else OpenPath(output.Text.Trim());
+            else
+            {
+                var path = output.Text.Trim();
+                if (string.IsNullOrWhiteSpace(path)) { MessageBox.Show(this, "Choose an output folder first.", "XivBackup"); return; }
+                try { Directory.CreateDirectory(path); OpenPath(path); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                { MessageBox.Show(this, ex.Message, "XivBackup", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            }
         };
         openLog.Click += (_, _) => OpenPath(lastLog);
         FormClosing += OnClosing;
@@ -168,7 +175,7 @@ internal sealed class MainForm : Form
         try { ConfigStore.Save(dataDir, snapshot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { MessageBox.Show(this, ex.Message, "Cannot save settings", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         log.Clear(); lastLog = lastZip = ""; openLog.Enabled = false; run.Enabled = false;
-        progress.Style = ProgressBarStyle.Marquee; SetStatus("Running", "Starting backup...");
+        progress.SetState(true); SetStatus("Running", "Starting backup...");
         cancellation = new();
         var updates = new Progress<BackupProgress>(p => { if (active is not null) SetStatus("Running", p.Message); });
         var lines = new Progress<string>(line => log.AppendText(line + Environment.NewLine));
@@ -178,6 +185,7 @@ internal sealed class MainForm : Form
             active = Task.Run(() => service.RunAsync(snapshot, overrideFile, updates, token, line => ((IProgress<string>)lines).Report(line)), token);
             var result = await active;
             lastLog = result.LogPath ?? ""; lastZip = result.ZipPath ?? "";
+            progress.SetState(false, result.ExitCode != 2);
             SetStatus(result.Status, result.SummaryMessage);
         }
         catch (OperationCanceledException) { SetStatus("Warnings", "Backup canceled."); }
@@ -185,7 +193,8 @@ internal sealed class MainForm : Form
         finally
         {
             active = null; cancellation.Dispose(); cancellation = null;
-            progress.Style = ProgressBarStyle.Continuous; run.Enabled = true; openLog.Enabled = File.Exists(lastLog);
+            if (progress.Running) progress.SetState(false);
+            run.Enabled = true; openLog.Enabled = File.Exists(lastLog);
         }
     }
     async void OnClosing(object? sender, FormClosingEventArgs e)

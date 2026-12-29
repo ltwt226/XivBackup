@@ -36,7 +36,11 @@ public static class PenumbraReader
         }
         var collections = Path.Combine(dir, "collections");
         if (!Directory.Exists(collections)) return state;
-        foreach (var file in Directory.EnumerateFiles(collections, "*.json").Order(StringComparer.Ordinal))
+        string[] collectionFiles;
+        try { collectionFiles = Directory.EnumerateFiles(collections, "*.json").Order(StringComparer.Ordinal).ToArray(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { warn($"Cannot enumerate {collections}: {ex.Message}"); return state; }
+        foreach (var file in collectionFiles)
         {
             try
             {

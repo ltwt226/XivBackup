@@ -1,0 +1,55 @@
+namespace XivBackup.App;
+
+internal sealed class ThemeProgressBar : Control
+{
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 30 };
+    Color track = SystemColors.Control, border = SystemColors.ControlDark, fill = SystemColors.Highlight;
+    bool running, complete;
+    int step;
+    public bool Running => running;
+
+    public ThemeProgressBar()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        AccessibleRole = AccessibleRole.ProgressBar;
+        timer.Tick += (_, _) => { step = (step + 1) % 100; Invalidate(); };
+    }
+
+    public void ApplyPalette(ThemePalette palette)
+    {
+        track = palette["Input"]; border = palette["Border"]; fill = palette["Accent"]; Invalidate();
+    }
+
+    public void SetState(bool isRunning, bool isComplete = false)
+    {
+        running = isRunning; complete = isComplete; step = 0;
+        if (running) timer.Start(); else timer.Stop();
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (ClientSize.Width < 2 || ClientSize.Height < 2) return;
+        using var background = new SolidBrush(track);
+        using var edge = new Pen(border);
+        using var accent = new SolidBrush(fill);
+        e.Graphics.FillRectangle(background, ClientRectangle);
+        var inner = Rectangle.Inflate(ClientRectangle, -1, -1);
+        if (complete) e.Graphics.FillRectangle(accent, inner);
+        else if (running)
+        {
+            int width = Math.Max(12, inner.Width / 4);
+            int x = inner.Left + (inner.Width + width) * step / 100 - width;
+            var segment = Rectangle.Intersect(inner, new Rectangle(x, inner.Top, width, inner.Height));
+            if (segment.Width > 0) e.Graphics.FillRectangle(accent, segment);
+        }
+        e.Graphics.DrawRectangle(edge, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) timer.Dispose();
+        base.Dispose(disposing);
+    }
+}

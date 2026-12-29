@@ -38,11 +38,23 @@ public sealed class VerifiedZipWriter
     public async Task<ZipWriteResult> WriteAsync(string finalPath, IReadOnlyList<ArchiveItem> items,
         Func<ArchiveWriteSummary, string> reportFactory, CancellationToken cancellationToken)
     {
-        var token = cancellationToken;
-        token.ThrowIfCancellationRequested();
         finalPath = Path.GetFullPath(finalPath);
         var directory = Path.GetDirectoryName(finalPath)!;
         Directory.CreateDirectory(directory);
+        for (int n = 0; ; n++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var candidate = n == 0 ? finalPath : Path.Combine(directory,
+                $"{Path.GetFileNameWithoutExtension(finalPath)}-{n}{Path.GetExtension(finalPath)}");
+            if (File.Exists(candidate)) continue;
+            var result = await WriteAttemptAsync(candidate, directory, items, reportFactory, cancellationToken);
+            if (result is not null) return result;
+        }
+    }
+
+    async Task<ZipWriteResult?> WriteAttemptAsync(string candidate, string directory, IReadOnlyList<ArchiveItem> items,
+        Func<ArchiveWriteSummary, string> reportFactory, CancellationToken token)
+    {
         string tmp = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".zip.tmp");
         List<EntryDigest> digests = [];
         List<string> warnings = [];
@@ -67,20 +79,17 @@ public sealed class VerifiedZipWriter
                     }
                 }
                 if (digests.Count == 0) throw new IOException("No usable backup data.");
-                var summary = new ArchiveWriteSummary(digests.Select(d => d.Name).ToArray(), warnings.ToArray());
+                var summary = new ArchiveWriteSummary(digests.Select(d => d.Name).ToArray(), warnings.ToArray(),
+                    digests.ToArray(), Path.GetFileName(candidate));
                 await using var report = new MemoryStream(Encoding.UTF8.GetBytes(reportFactory(summary)), false);
                 digests.Add(await WriteEntry(zip, new("manifest/backup-report.txt"), report, token));
             }
             await verifier.VerifyAsync(tmp, digests, token);
             token.ThrowIfCancellationRequested();
-            var candidate = finalPath;
-            for (int n = 1; ; n++)
-            {
-                try { File.Move(tmp, candidate, false); break; }
-                catch (IOException) when (File.Exists(candidate))
-                { candidate = Path.Combine(directory, $"{Path.GetFileNameWithoutExtension(finalPath)}-{n}{Path.GetExtension(finalPath)}"); }
-            }
-            return new(candidate, new(digests.Where(d => d.Name != "manifest/backup-report.txt").Select(d => d.Name).ToArray(), warnings.ToArray()));
+            try { File.Move(tmp, candidate, false); }
+            catch (IOException) when (File.Exists(candidate)) { return null; }
+            var payload = digests.Where(d => d.Name != "manifest/backup-report.txt").ToArray();
+            return new(candidate, new(payload.Select(d => d.Name).ToArray(), warnings.ToArray(), payload, Path.GetFileName(candidate)));
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }

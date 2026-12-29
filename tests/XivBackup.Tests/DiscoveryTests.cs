@@ -1,4 +1,5 @@
 using XivBackup.Core;
+using System.Text.Json;
 
 namespace XivBackup.Tests;
 
@@ -19,7 +20,7 @@ internal static class DiscoveryTests
         List<string> warnings = [];
         var found = JustBackupFinder.Find(config, null, now, warnings.Add);
         Assert.Equal("new.zip", found?.FileName);
-        Assert.True(found!.IsStale && found.Sha256.Length == 64 && warnings.Count > 0);
+        Assert.True(found!.IsStale && found.SizeBytes == 3 && warnings.Count > 0);
         Assert.Equal("old.7z", JustBackupFinder.Find(config, old, now, warnings.Add)?.FileName);
         Assert.True(JustBackupFinder.Find(config, Path.Combine(temp.Path, "missing.zip"), now, warnings.Add) == null);
         return Task.CompletedTask;
@@ -40,6 +41,27 @@ internal static class DiscoveryTests
         probe = new Probe { Processes = ["ffxiv_dx11"] };
         var result = Preflight.Check(config, null, probe);
         Assert.True(result.CanProceed && result.Warnings.Count > 0);
+        probe = new Probe { Space = null };
+        result = Preflight.Check(config, null, probe);
+        Assert.True(result.CanProceed && result.Warnings.Count > 0);
+        config.IncludeMods = config.IncludePenumbra = config.IncludeDalamud = config.IncludeJustBackup = false;
+        Assert.True(!Preflight.Check(config, null, probe).CanProceed);
+        return Task.CompletedTask;
+    }
+
+    public static Task ConfiguredArchiveFallback()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.JustBackupDir = Path.Combine(temp.Path, "missing");
+        config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+        var plugins = Directory.CreateDirectory(Path.Combine(config.XIVLauncherDir, "pluginConfigs")).FullName;
+        var custom = Directory.CreateDirectory(Path.Combine(temp.Path, "custom")).FullName;
+        File.WriteAllText(Path.Combine(custom, "backup.7z"), "abc");
+        File.WriteAllText(Path.Combine(plugins, "JustBackup.json"), JsonSerializer.Serialize(new { BackupDirectory = custom }));
+        var found = JustBackupFinder.Find(config, null, DateTime.Now, _ => { });
+        Assert.Equal("backup.7z", found?.FileName);
+        Assert.Equal(Path.Combine(temp.Path, "missing"), config.JustBackupDir);
         return Task.CompletedTask;
     }
 
