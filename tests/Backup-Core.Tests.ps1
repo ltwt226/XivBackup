@@ -476,6 +476,90 @@ try {
         Assert-False (Test-Path -LiteralPath $zipPath) 'Final zip must not exist.'
         Assert-False (Test-Path -LiteralPath ($zipPath + '.tmp')) 'Temp zip must be deleted.'
     }
+
+    Test-Case 'Get-RestoreGuideMarkdown preserves Markdown backticks' {
+        $md = Get-RestoreGuideMarkdown
+        Assert-Match $md '`justbackup/`'
+        Assert-Match $md '`manifest/mods.md`'
+    }
+
+    Test-Case 'Invoke-XivBackup returns Failed (2) if all queued source files are locked at zip time' {
+        $xivDir = Join-Path $tempRoot 'alllock_xiv'
+        $outDir = Join-Path $tempRoot 'alllock_out'
+        $logDir = Join-Path $tempRoot 'alllock_logs'
+        [System.IO.Directory]::CreateDirectory($xivDir) | Out-Null
+        $lockedFile = Join-Path $xivDir 'dalamudConfig.json'
+        Write-Utf8NoBom -LiteralPath $lockedFile -Content '{}'
+
+        $cfg = @{
+            ModsDir           = (Join-Path $tempRoot 'no_mods')
+            XIVLauncherDir    = $xivDir
+            JustBackupDir     = (Join-Path $tempRoot 'no_jb')
+            OutputDir         = $outDir
+            LogDir            = $logDir
+            IncludeMods       = $false
+            IncludePenumbra   = $false
+            IncludeJustBackup = $false
+            IncludeDalamud    = $true
+        }
+
+        $lockStream = New-Object System.IO.FileStream($lockedFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        try {
+            $res = Invoke-XivBackup -Config $cfg -RunningProcessNames @()
+        } finally {
+            $lockStream.Dispose()
+        }
+
+        Assert-Equal $res.Status 'Failed'
+        Assert-Equal $res.ExitCode 2
+        Assert-True ($null -eq $res.ZipPath) 'Expected no zip when all payload files were skipped.'
+    }
+
+    Test-Case 'backup-report.txt records actual skipped status, Duration, and Errors' {
+        $modsDir = Join-Path $tempRoot 'rep_mods'
+        $xivDir = Join-Path $tempRoot 'rep_xiv'
+        $outDir = Join-Path $tempRoot 'rep_out'
+        $logDir = Join-Path $tempRoot 'rep_logs'
+        [System.IO.Directory]::CreateDirectory((Join-Path $modsDir 'GoodMod')) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $modsDir 'GoodMod\meta.json') -Content '{"Name":"Good"}'
+        [System.IO.Directory]::CreateDirectory($xivDir) | Out-Null
+        $lockedFile = Join-Path $xivDir 'dalamudConfig.json'
+        Write-Utf8NoBom -LiteralPath $lockedFile -Content '{}'
+
+        $cfg = @{
+            ModsDir           = $modsDir
+            XIVLauncherDir    = $xivDir
+            JustBackupDir     = (Join-Path $tempRoot 'no_jb')
+            OutputDir         = $outDir
+            LogDir            = $logDir
+            IncludeMods       = $true
+            IncludePenumbra   = $false
+            IncludeJustBackup = $false
+            IncludeDalamud    = $true
+        }
+
+        $lockStream = New-Object System.IO.FileStream($lockedFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        try {
+            $res = Invoke-XivBackup -Config $cfg -RunningProcessNames @()
+        } finally {
+            $lockStream.Dispose()
+        }
+
+        Assert-Equal $res.Status 'Warnings'
+        $za = [System.IO.Compression.ZipFile]::Open($res.ZipPath, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
+        try {
+            $repEntry = $za.Entries | Where-Object { $_.FullName -eq 'manifest/backup-report.txt' }
+            $sr = New-Object System.IO.StreamReader($repEntry.Open(), [System.Text.Encoding]::UTF8)
+            try { $reportText = $sr.ReadToEnd() } finally { $sr.Dispose() }
+        } finally {
+            $za.Dispose()
+        }
+
+        Assert-Match $reportText 'Dalamud config included: False'
+        Assert-Match $reportText 'Duration'
+        Assert-Match $reportText 'Errors \(0\):'
+        Assert-Match $reportText 'close FFXIV'
+    }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

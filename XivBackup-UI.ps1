@@ -169,7 +169,7 @@ $form.Controls.Add($progress)
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = 'Ready.'
 $lblStatus.Location = New-Object System.Drawing.Point(16, 310)
-$lblStatus.Size = New-Object System.Drawing.Size(712, 34)
+$lblStatus.Size = New-Object System.Drawing.Size(712, 46)
 $lblStatus.Padding = New-Object System.Windows.Forms.Padding(8, 6, 8, 6)
 $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(240, 240, 240)
 $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(40, 40, 40)
@@ -181,8 +181,8 @@ $tbLog = New-Object System.Windows.Forms.TextBox
 $tbLog.Multiline = $true
 $tbLog.ReadOnly = $true
 $tbLog.ScrollBars = [System.Windows.Forms.ScrollBars]::Vertical
-$tbLog.Location = New-Object System.Drawing.Point(16, 352)
-$tbLog.Size = New-Object System.Drawing.Size(712, 214)
+$tbLog.Location = New-Object System.Drawing.Point(16, 364)
+$tbLog.Size = New-Object System.Drawing.Size(712, 202)
 $tbLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
 $tbLog.BackColor = [System.Drawing.Color]::White
 $tbLog.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
@@ -308,7 +308,7 @@ $btnRun.Add_Click({
         XIVLauncherDir    = $tbXiv.Text.Trim()
         JustBackupDir     = $tbJbDir.Text.Trim()
         OutputDir         = $tbOut.Text.Trim()
-        LogDir            = (Join-Path $scriptDir 'logs')
+        LogDir            = $(if (-not [string]::IsNullOrWhiteSpace([string]$initialCfg.LogDir)) { [string]$initialCfg.LogDir } else { Join-Path $scriptDir 'logs' })
         IncludeMods       = [bool]$chkMods.Checked
         IncludePenumbra   = [bool]$chkPenumbra.Checked
         IncludeJustBackup = [bool]$chkJb.Checked
@@ -371,7 +371,7 @@ $form.Add_FormClosing({
         $timer.Stop()
         try {
             if ($null -ne $script:ActivePowerShell) {
-                $script:ActivePowerShell.Stop()
+                $script:ActivePowerShell.BeginStop($null, $null) | Out-Null
                 $script:ActivePowerShell.Dispose()
             }
         } catch { }

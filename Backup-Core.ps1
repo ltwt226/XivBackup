@@ -300,32 +300,52 @@ function Get-PenumbraState {
     if ($hasStateDir) {
         $stateDirInfo = New-Object System.IO.DirectoryInfo($stateDir)
         $prefixLen = $stateDirInfo.FullName.TrimEnd('\', '/').Length + 1
-        try {
-            $allFiles = $stateDirInfo.GetFiles('*', [System.IO.SearchOption]::AllDirectories)
-            foreach ($fi in $allFiles) {
-                $ext = $fi.Extension.ToLowerInvariant()
-                if ($ext -ne '.json' -and $fi.Length -gt 52428800) {
-                    if ($null -ne $Logger) {
-                        $Logger.Log('WARN', "Skipping large non-JSON Penumbra file ($($fi.Length) bytes): $($fi.FullName)")
+        $dirStack = New-Object 'System.Collections.Generic.Stack[System.IO.DirectoryInfo]'
+        $dirStack.Push($stateDirInfo)
+        while ($dirStack.Count -gt 0) {
+            $curDir = $dirStack.Pop()
+            try {
+                foreach ($fi in $curDir.GetFiles('*', [System.IO.SearchOption]::TopDirectoryOnly)) {
+                    $ext = $fi.Extension.ToLowerInvariant()
+                    if ($ext -ne '.json' -and $fi.Length -gt 52428800) {
+                        if ($null -ne $Logger) {
+                            $Logger.Log('WARN', "Skipping large non-JSON Penumbra file ($($fi.Length) bytes): $($fi.FullName)")
+                        }
+                        continue
                     }
-                    continue
+                    $rel = $fi.FullName.Substring($prefixLen) -replace '\\', '/'
+                    $rawFiles.Add([pscustomobject]@{
+                        SourcePath   = $fi.FullName
+                        RelativePath = "Penumbra/$rel"
+                    }) | Out-Null
                 }
-                $rel = $fi.FullName.Substring($prefixLen) -replace '\\', '/'
-                $rawFiles.Add([pscustomobject]@{
-                    SourcePath   = $fi.FullName
-                    RelativePath = "Penumbra/$rel"
-                }) | Out-Null
+            } catch {
+                if ($null -ne $Logger) {
+                    $Logger.Log('WARN', "Could not enumerate files in '$($curDir.FullName)': $($_.Exception.Message)")
+                }
             }
-        } catch {
-            if ($null -ne $Logger) {
-                $Logger.Log('WARN', "Could not enumerate all files under '$stateDir': $($_.Exception.Message)")
+            try {
+                foreach ($sub in $curDir.GetDirectories()) {
+                    $dirStack.Push($sub)
+                }
+            } catch {
+                if ($null -ne $Logger) {
+                    $Logger.Log('WARN', "Could not enumerate subdirectories in '$($curDir.FullName)': $($_.Exception.Message)")
+                }
             }
         }
 
         $collectionsDir = Join-Path $stateDir 'collections'
         if ([System.IO.Directory]::Exists($collectionsDir)) {
-            $colDirInfo = New-Object System.IO.DirectoryInfo($collectionsDir)
-            $colFiles = $colDirInfo.GetFiles('*.json', [System.IO.SearchOption]::TopDirectoryOnly)
+            $colFiles = @()
+            try {
+                $colDirInfo = New-Object System.IO.DirectoryInfo($collectionsDir)
+                $colFiles = $colDirInfo.GetFiles('*.json', [System.IO.SearchOption]::TopDirectoryOnly)
+            } catch {
+                if ($null -ne $Logger) {
+                    $Logger.Log('WARN', "Could not enumerate Penumbra collections folder '$collectionsDir': $($_.Exception.Message)")
+                }
+            }
             foreach ($cf in $colFiles) {
                 try {
                     $raw = Read-Utf8TextShared -LiteralPath $cf.FullName
@@ -905,6 +925,9 @@ function Format-BackupReport {
     [void]$sb.AppendLine('XivBackup Report')
     [void]$sb.AppendLine('================')
     [void]$sb.AppendLine("Generated: $($Summary.GeneratedAt)")
+    if ($Summary.ContainsKey('DurationSeconds')) {
+        [void]$sb.AppendLine("Duration (before final zip verification): $($Summary.DurationSeconds)s")
+    }
     [void]$sb.AppendLine("Mods folder: $($Summary.ModsDir)")
     [void]$sb.AppendLine("XIVLauncher folder: $($Summary.XIVLauncherDir)")
     [void]$sb.AppendLine("Output archive: $($Summary.OutputZipName)")
@@ -942,6 +965,17 @@ function Format-BackupReport {
     }
 
     [void]$sb.AppendLine('')
+    $errList = $(if ($Summary.ContainsKey('Errors') -and $null -ne $Summary.Errors) { @($Summary.Errors) } else { @() })
+    [void]$sb.AppendLine("Errors ($($errList.Count)):")
+    if ($errList.Count -eq 0) {
+        [void]$sb.AppendLine('  (none)')
+    } else {
+        foreach ($e in $errList) {
+            [void]$sb.AppendLine("  - $e")
+        }
+    }
+
+    [void]$sb.AppendLine('')
     [void]$sb.AppendLine('Note: Post-write .zip payload verification results are recorded in the run log under logs\.')
     return $sb.ToString()
 }
@@ -950,7 +984,7 @@ function Get-RestoreGuideMarkdown {
     [CmdletBinding()]
     param()
 
-    return @"
+    return @'
 # XivBackup Restore Guide
 
 ## 1. Restore FFXIV Game Settings & Plugin Configs (JustBackup)
@@ -973,7 +1007,7 @@ https://github.com/NightmareXIV/JustBackup/blob/master/README.md#restoring-a-bac
 Open `manifest/mods.md` (or `manifest/mods.json`) to see each mod's real name, author, version, source link, and Penumbra collection/priority state.
 
 **Important:** Penumbra links saved priorities and selected options to each mod's **exact folder name** in `C:\FFXIV Mods`. Restore or rename re-downloaded mod folders to match the `Exact Folder` column in `manifest/mods.md`.
-"@
+'@
 }
 
 function Remove-TempFileSafe {
@@ -999,6 +1033,10 @@ function New-VerifiedBackupZip {
 
         [array]$FileEntries = @(),
 
+        [scriptblock]$ReportBuilder = $null,
+
+        [bool]$RequirePayload = $false,
+
         [object]$Logger = $null
     )
 
@@ -1012,7 +1050,11 @@ function New-VerifiedBackupZip {
 
     $zipStream = $null
     $archive = $null
+    $verifyZip = $null
     $addedCount = 0
+    $payloadAddedCount = 0
+    $addedFileEntryNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $committed = $false
 
     try {
         $zipStream = New-Object System.IO.FileStream(
@@ -1039,6 +1081,9 @@ function New-VerifiedBackupZip {
                 $entryStream.Dispose()
             }
             $addedCount++
+            if ($entryName -ne 'RESTORE.md' -and $entryName -ne 'manifest/backup-report.txt') {
+                $payloadAddedCount++
+            }
         }
 
         foreach ($fe in $FileEntries) {
@@ -1079,9 +1124,28 @@ function New-VerifiedBackupZip {
                     $entryStream.Dispose()
                 }
                 $addedCount++
+                $payloadAddedCount++
+                $addedFileEntryNames.Add($entryName) | Out-Null
             } finally {
                 $srcStream.Dispose()
             }
+        }
+
+        if ($RequirePayload -and $payloadAddedCount -eq 0) {
+            throw 'All backup payload files were skipped or failed to open; refusing to create an empty archive.'
+        }
+
+        if ($null -ne $ReportBuilder) {
+            $reportContent = [string](& $ReportBuilder $addedFileEntryNames)
+            $repEntry = $archive.CreateEntry('manifest/backup-report.txt', [System.IO.Compression.CompressionLevel]::Optimal)
+            $repStream = $repEntry.Open()
+            try {
+                $repBytes = $script:Utf8NoBom.GetBytes($reportContent)
+                $repStream.Write($repBytes, 0, $repBytes.Length)
+            } finally {
+                $repStream.Dispose()
+            }
+            $addedCount++
         }
 
         $archive.Dispose()
@@ -1113,6 +1177,7 @@ function New-VerifiedBackupZip {
             }
         } finally {
             $verifyZip.Dispose()
+            $verifyZip = $null
         }
 
         if ($verifiedCount -ne $addedCount) {
@@ -1127,6 +1192,7 @@ function New-VerifiedBackupZip {
             Remove-TempFileSafe -LiteralPath $OutputZipPath
         }
         [System.IO.File]::Move($tmpZipPath, $OutputZipPath)
+        $committed = $true
 
         $finalInfo = New-Object System.IO.FileInfo($OutputZipPath)
         return [pscustomobject]@{
@@ -1138,9 +1204,6 @@ function New-VerifiedBackupZip {
         }
     } catch {
         $errMsg = $_.Exception.Message
-        if ($null -ne $archive) { try { $archive.Dispose() } catch { } }
-        if ($null -ne $zipStream) { try { $zipStream.Dispose() } catch { } }
-        Remove-TempFileSafe -LiteralPath $tmpZipPath
         if ($null -ne $Logger) {
             $Logger.Log('ERROR', "Failed to build/verify zip archive '$OutputZipPath': $errMsg")
         }
@@ -1150,6 +1213,13 @@ function New-VerifiedBackupZip {
             EntryCount   = 0
             SizeBytes    = 0L
             ErrorMessage = $errMsg
+        }
+    } finally {
+        if ($null -ne $verifyZip) { try { $verifyZip.Dispose() } catch { } }
+        if ($null -ne $archive) { try { $archive.Dispose() } catch { } }
+        if ($null -ne $zipStream) { try { $zipStream.Dispose() } catch { } }
+        if (-not $committed) {
+            Remove-TempFileSafe -LiteralPath $tmpZipPath
         }
     }
 }
@@ -1316,6 +1386,7 @@ function Invoke-XivBackup {
 
         $summary = @{
             GeneratedAt       = $generatedAt
+            DurationSeconds   = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
             ModsDir           = [string]$Config.ModsDir
             XIVLauncherDir    = [string]$Config.XIVLauncherDir
             OutputZipName     = $zipName
@@ -1326,22 +1397,42 @@ function Invoke-XivBackup {
             DalamudIncluded   = $dalamudIncluded
             JustBackupInfo    = $justBackupInfo
             Warnings          = @($logger.Warnings.ToArray())
+            Errors            = @($logger.Errors.ToArray())
         }
 
-        $textEntries.Add(@{
-            EntryName = 'manifest/backup-report.txt'
-            Content   = (Format-BackupReport -Summary $summary)
-        }) | Out-Null
         $textEntries.Add(@{
             EntryName = 'RESTORE.md'
             Content   = (Get-RestoreGuideMarkdown)
         }) | Out-Null
+
+        $reportBuilder = {
+            param($addedFileNames)
+            $actualPenCount = 0
+            $actualDalamud = $false
+            $actualJb = $false
+            foreach ($n in $addedFileNames) {
+                if ($n.StartsWith('penumbra/')) { $actualPenCount++ }
+                elseif ($n -eq 'dalamud/dalamudConfig.json') { $actualDalamud = $true }
+                elseif ($n.StartsWith('justbackup/')) { $actualJb = $true }
+            }
+            $summary.DurationSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
+            $summary.PenumbraFileCount = $actualPenCount
+            $summary.DalamudIncluded = $actualDalamud
+            if (-not $actualJb -and $null -ne $summary.JustBackupInfo) {
+                $summary.JustBackupInfo = $null
+            }
+            $summary.Warnings = @($logger.Warnings.ToArray())
+            $summary.Errors = @($logger.Errors.ToArray())
+            return (Format-BackupReport -Summary $summary)
+        }
 
         & $reportProgress "Creating and verifying $zipName..."
         $zipRes = New-VerifiedBackupZip `
             -OutputZipPath $outputZipPath `
             -TextEntries @($textEntries.ToArray()) `
             -FileEntries @($fileEntries.ToArray()) `
+            -ReportBuilder $reportBuilder `
+            -RequirePayload $true `
             -Logger $logger
 
         if (-not $zipRes.Success) {
