@@ -1,0 +1,91 @@
+using System.IO.Compression;
+using System.Text;
+using XivBackup.Core;
+
+namespace XivBackup.Tests;
+
+internal static class BackupTests
+{
+    static string Report(ArchiveWriteSummary summary) => string.Join(",", summary.EntryNames);
+
+    public static async Task ServiceEndToEnd()
+    {
+        using var temp = new TempDirectory();
+        var cfg = BackupConfig.Defaults(temp.Path);
+        cfg.ModsDir = Path.Combine(temp.Path, "mods");
+        cfg.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+        cfg.JustBackupDir = Path.Combine(temp.Path, "jb");
+        cfg.IncludeJustBackup = false;
+        cfg.IncludePenumbra = false;
+        Directory.CreateDirectory(Path.Combine(cfg.ModsDir, "[test]"));
+        File.WriteAllText(Path.Combine(cfg.ModsDir, "[test]", "meta.json"), """{"Name":"Test"}""");
+        Directory.CreateDirectory(cfg.XIVLauncherDir);
+        File.WriteAllText(Path.Combine(cfg.XIVLauncherDir, "dalamudConfig.json"), """{"ok":true}""");
+        var result = await new BackupService().RunAsync(cfg, null, null, default);
+        Assert.True(result.ExitCode != 2 && result.ZipPath != null);
+        using var zip = ZipFile.OpenRead(result.ZipPath!);
+        Assert.True(zip.GetEntry("manifest/mods.json") != null && zip.GetEntry("RESTORE.md") != null);
+        using var reader = new StreamReader(zip.GetEntry("manifest/backup-report.txt")!.Open());
+        Assert.True((await reader.ReadToEndAsync()).Contains("Dalamud config included: True"));
+        Assert.True(zip.GetEntry("dalamud/dalamudConfig.json") != null);
+    }
+
+    public static async Task OptionalSource()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "out.zip");
+        var result = await new VerifiedZipWriter().WriteAsync(path, [
+            new("manifest/mods.md", Content: Encoding.UTF8.GetBytes("hello"), Required: true),
+            new("penumbra/missing.json", SourcePath: Path.Combine(temp.Path, "missing"))
+        ], Report, default);
+        Assert.Equal(1, result.Summary.SkippedWarnings.Count);
+        using var zip = ZipFile.OpenRead(result.Path);
+        Assert.True(zip.GetEntry("penumbra/missing.json") == null);
+        using var reader = new StreamReader(zip.GetEntry("manifest/backup-report.txt")!.Open());
+        Assert.Equal("manifest/mods.md", await reader.ReadToEndAsync());
+    }
+
+    public static async Task FailureCleanup()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "out.zip");
+        var item = new ArchiveItem("bad", SourcePath: "unused");
+        await Assert.ThrowsAsync<IOException>(() => new VerifiedZipWriter(new BrokenSource()).WriteAsync(path, [item], Report, default));
+        Assert.True(!File.Exists(path) && !Directory.EnumerateFiles(temp.Path).Any());
+        await Assert.ThrowsAsync<IOException>(() => new VerifiedZipWriter(verifier: new BrokenVerifier()).WriteAsync(path,
+            [new("ok", Content: [1], Required: true)], Report, default));
+        Assert.True(!File.Exists(path) && !Directory.EnumerateFiles(temp.Path).Any());
+    }
+
+    public static async Task CollisionAndCancellation()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "out.zip");
+        File.WriteAllText(path, "existing");
+        var items = new ArchiveItem[] { new("ok", Content: [1], Required: true) };
+        var result = await new VerifiedZipWriter().WriteAsync(path, items, Report, default);
+        Assert.True(result.Path != path && File.Exists(result.Path));
+        Assert.Equal("existing", File.ReadAllText(path));
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new VerifiedZipWriter().WriteAsync(
+            Path.Combine(temp.Path, "cancel.zip"), items, Report, cancel.Token));
+        Assert.True(!File.Exists(Path.Combine(temp.Path, "cancel.zip")));
+        Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+    }
+
+    sealed class BrokenSource : IArchiveSource
+    {
+        public Stream OpenRead(ArchiveItem item) => new BrokenStream();
+    }
+    sealed class BrokenStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default) =>
+            ValueTask.FromException<int>(new IOException("read failed"));
+    }
+    sealed class BrokenVerifier : IZipVerifier
+    {
+        public Task VerifyAsync(string path, IReadOnlyList<EntryDigest> expected, CancellationToken token) =>
+            Task.FromException(new IOException("verification failed"));
+    }
+}

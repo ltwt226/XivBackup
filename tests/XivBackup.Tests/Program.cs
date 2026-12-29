@@ -14,6 +14,10 @@ internal static class Program
             ("Manifest preserves timestamp and nested arrays", RenderingTests.ManifestCompatibility),
             ("JustBackup selects newest and honors override", DiscoveryTests.LatestAndOverride),
             ("Preflight creates output and rejects failures", DiscoveryTests.OutputPreflight),
+            ("ZIP skips unopened optional files and reports actual entries", BackupTests.OptionalSource),
+            ("ZIP aborts on midstream and verification failures", BackupTests.FailureCleanup),
+            ("ZIP preserves existing files and handles cancellation", BackupTests.CollisionAndCancellation),
+            ("Backup service produces a usable archive", BackupTests.ServiceEndToEnd),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
