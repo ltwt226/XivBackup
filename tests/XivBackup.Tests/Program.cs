@@ -12,6 +12,8 @@ internal static class Program
             ("Unicode folders and orphans", InventoryTests.UnicodeFoldersAndOrphans),
             ("Invalid metadata remains listed", InventoryTests.InvalidMetadataIsAnEntryWarning),
             ("Manifest preserves timestamp and nested arrays", RenderingTests.ManifestCompatibility),
+            ("JustBackup selects newest and honors override", DiscoveryTests.LatestAndOverride),
+            ("Preflight creates output and rejects failures", DiscoveryTests.OutputPreflight),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
