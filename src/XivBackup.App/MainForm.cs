@@ -3,7 +3,7 @@ using XivBackup.Core;
 
 namespace XivBackup.App;
 
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     readonly BackupConfig config;
     readonly BackupService service;
@@ -28,22 +28,24 @@ internal sealed class MainForm : Form
     Task<BackupResult>? active;
     bool closing, allowClose;
 
-    public MainForm(BackupConfig config, BackupService service, string dataDir)
+    public MainForm(BackupConfig config, BackupService service, string dataDir, UpdateChecker? checker = null,
+        Version? currentVersion = null, Func<string, bool>? launchInstaller = null)
     {
         this.config = config; this.service = service; this.dataDir = dataDir;
+        InitializeUpdateServices(checker, currentVersion, launchInstaller);
         palette = ThemePalette.For(config.Theme);
         Text = "XivBackup"; ClientSize = new(1080, 760); MinimumSize = new(920, 720);
         StartPosition = FormStartPosition.CenterScreen; Font = new("Segoe UI", 9.5f);
         AutoScaleMode = AutoScaleMode.Font;
 
-        var root = Grid(1, 4); root.Dock = DockStyle.Fill; root.Padding = new(24, 12, 24, 20);
+        var root = Grid(1, 5); root.Dock = DockStyle.Fill; root.Padding = new(24, 12, 24, 20);
         root.ColumnStyles.Add(new(SizeType.Percent, 100));
-        foreach (int height in new[] { 72, 366, 66 }) root.RowStyles.Add(new(SizeType.Absolute, height));
+        foreach (int height in new[] { 72, 0, 366, 66 }) root.RowStyles.Add(new(SizeType.Absolute, height));
         root.RowStyles.Add(new(SizeType.Percent, 100)); Controls.Add(root);
 
-        var header = Grid(3, 1); header.Dock = DockStyle.Fill;
+        var header = Grid(4, 1); header.Dock = DockStyle.Fill;
         header.ColumnStyles.Add(new(SizeType.Absolute, 64)); header.ColumnStyles.Add(new(SizeType.Percent, 100));
-        header.ColumnStyles.Add(new(SizeType.Absolute, 140)); header.RowStyles.Add(new(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new(SizeType.Absolute, 150)); header.ColumnStyles.Add(new(SizeType.Absolute, 140)); header.RowStyles.Add(new(SizeType.Percent, 100));
         root.Controls.Add(header, 0, 0);
         header.Controls.Add(new BrandMark { Size = new(48, 48), Anchor = AnchorStyles.Left, Margin = Padding.Empty }, 0, 0);
         var brand = Grid(1, 2); brand.Dock = DockStyle.Fill; brand.Margin = new(0, 5, 0, 7);
@@ -51,11 +53,12 @@ internal sealed class MainForm : Form
         header.Controls.Add(brand, 1, 0);
         brand.Controls.Add(new Label { Text = "XivBackup", Font = new("Segoe UI Semibold", 22), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 0);
         brand.Controls.Add(new Label { Text = "Final Fantasy XIV  /  Backup workspace", Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 1);
-        theme.Margin = Padding.Empty; header.Controls.Add(theme, 2, 0);
+        theme.Margin = Padding.Empty; header.Controls.Add(theme, 3, 0);
+        InitializeUpdateControls(header, root);
 
         var workspace = Grid(2, 1); workspace.Dock = DockStyle.Fill;
         workspace.ColumnStyles.Add(new(SizeType.Percent, 62)); workspace.ColumnStyles.Add(new(SizeType.Percent, 38));
-        workspace.RowStyles.Add(new(SizeType.Percent, 100)); root.Controls.Add(workspace, 0, 1);
+        workspace.RowStyles.Add(new(SizeType.Percent, 100)); root.Controls.Add(workspace, 0, 2);
         var paths = Card(workspace, 0, 0, "Backup locations", new(0, 0, 8, 0));
         paths.ColumnStyles.Add(new(SizeType.Percent, 100));
         for (int i = 0; i < 5; i++) paths.RowStyles.Add(new(SizeType.Percent, 20));
@@ -81,7 +84,7 @@ internal sealed class MainForm : Form
         var actions = Grid(4, 1); actions.Dock = DockStyle.Fill; actions.Margin = new(0, 10, 0, 10);
         actions.ColumnStyles.Add(new(SizeType.Percent, 100));
         foreach (int width in new[] { 112, 100, 158 }) actions.ColumnStyles.Add(new(SizeType.Absolute, width));
-        actions.RowStyles.Add(new(SizeType.Percent, 100)); root.Controls.Add(actions, 0, 2);
+        actions.RowStyles.Add(new(SizeType.Percent, 100)); root.Controls.Add(actions, 0, 3);
         var feedback = Grid(2, 2); feedback.Dock = DockStyle.Fill; feedback.Margin = new(0, 0, 16, 0);
         feedback.ColumnStyles.Add(new(SizeType.Absolute, 16)); feedback.ColumnStyles.Add(new(SizeType.Percent, 100));
         feedback.RowStyles.Add(new(SizeType.Percent, 100)); feedback.RowStyles.Add(new(SizeType.Absolute, 6));
@@ -91,7 +94,7 @@ internal sealed class MainForm : Form
         foreach (var (button, col) in new[] { (openOutput, 1), (openLog, 2), (run, 3) })
         { button.Margin = new(6, 2, 0, 2); actions.Controls.Add(button, col, 0); }
 
-        var activity = Card(root, 0, 3, "Activity log", Padding.Empty);
+        var activity = Card(root, 0, 4, "Activity log", Padding.Empty);
         activity.RowCount = 1;
         activity.ColumnStyles.Add(new(SizeType.Percent, 100)); activity.RowStyles.Add(new(SizeType.Percent, 100));
         var logFrame = new RoundedSurface { Tag = "logframe", CornerRadius = 9, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new(12, 10, 10, 10) };
@@ -202,7 +205,7 @@ internal sealed class MainForm : Form
     };
     async Task RunBackup()
     {
-        if (active is not null) return;
+        if (active is not null || installFlow || closing) return;
         var snapshot = ReadConfig();
         try { ConfigStore.Save(dataDir, snapshot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { MessageBox.Show(this, ex.Message, "Cannot save settings", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -215,6 +218,7 @@ internal sealed class MainForm : Form
         try
         {
             active = Task.Run(() => service.RunAsync(snapshot, overrideFile, updates, token, line => ((IProgress<string>)lines).Report(line)), token);
+            RefreshUpdateActions();
             var result = await active;
             lastLog = result.LogPath ?? ""; lastZip = result.ZipPath ?? "";
             progress.SetState(false, result.ExitCode != 2);
@@ -226,17 +230,18 @@ internal sealed class MainForm : Form
         {
             active = null; cancellation.Dispose(); cancellation = null;
             if (progress.Running) progress.SetState(false);
-            run.Enabled = true; openLog.Enabled = File.Exists(lastLog);
+            RefreshUpdateActions(); openLog.Enabled = File.Exists(lastLog);
         }
     }
     async void OnClosing(object? sender, FormClosingEventArgs e)
     {
-        if (allowClose || active is null) return;
+        if (allowClose || (active is null && updateWork is null)) return;
         e.Cancel = true;
         if (closing) return;
-        if (MessageBox.Show(this, "A backup is running. Cancel it and close?", "XivBackup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        closing = true; cancellation?.Cancel();
-        try { await active; } catch (Exception) { }
+        if (active is not null && MessageBox.Show(this, "A backup is running. Cancel it and close?", "XivBackup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        closing = true; cancellation?.Cancel(); updateCancellation?.Cancel();
+        try { if (active is not null) await active; } catch (Exception) { }
+        try { if (updateWork is not null) await updateWork; } catch (Exception) { }
         allowClose = true; BeginInvoke(Close);
     }
     void OpenPath(string path)

@@ -5,6 +5,7 @@ internal sealed class ThemeProgressBar : Control
     readonly System.Windows.Forms.Timer timer = new() { Interval = 30 };
     Color track = SystemColors.Control, border = SystemColors.ControlDark, fill = SystemColors.Highlight;
     bool running, complete;
+    double? fraction;
     int step;
     public bool Running => running;
 
@@ -22,8 +23,20 @@ internal sealed class ThemeProgressBar : Control
 
     public void SetState(bool isRunning, bool isComplete = false)
     {
-        running = isRunning; complete = isComplete; step = 0;
+        running = isRunning; complete = isComplete; fraction = null; step = 0;
         if (running) timer.Start(); else timer.Stop();
+        Invalidate();
+    }
+
+    public void SetFraction(double? value)
+    {
+        if (value is null)
+        {
+            if (!running) SetState(true);
+            return;
+        }
+        timer.Stop(); running = complete = false;
+        fraction = Math.Clamp(value.Value, 0, 1);
         Invalidate();
     }
 
@@ -37,6 +50,11 @@ internal sealed class ThemeProgressBar : Control
         e.Graphics.FillRectangle(background, ClientRectangle);
         var inner = Rectangle.Inflate(ClientRectangle, -1, -1);
         if (complete) e.Graphics.FillRectangle(accent, inner);
+        else if (fraction is double value)
+        {
+            var filled = inner; filled.Width = (int)(inner.Width * value);
+            if (filled.Width > 0) e.Graphics.FillRectangle(accent, filled);
+        }
         else if (running)
         {
             int width = Math.Max(12, inner.Width / 4);
