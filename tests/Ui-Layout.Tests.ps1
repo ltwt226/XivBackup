@@ -3,6 +3,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+. (Join-Path $root 'Ui-Theme.ps1')
 $source = [System.IO.File]::ReadAllText((Join-Path $root 'XivBackup-UI.ps1'))
 $start = $source.IndexOf('# Build Form')
 $end = $source.IndexOf('function Set-StatusBanner {', $start)
@@ -46,6 +47,21 @@ try {
         }
         $previousPathWidth = $tbMods.Width
         Write-Output "Layout OK: $($size[0]) x $($size[1])"
+    }
+
+    foreach ($theme in @('Light', 'Dark', 'Light')) {
+        $palette = Get-XivBackupPalette $theme
+        Set-XivBackupTheme $script:ThemeControls $palette 'Warnings'
+        if ($form.BackColor.ToArgb() -ne $palette.Background.ToArgb() -or
+            $tbMods.BackColor.ToArgb() -ne $palette.Input.ToArgb() -or
+            $paths.Panel.BackColor.ToArgb() -ne $palette.Surface.ToArgb() -or
+            $tbLog.BackColor.ToArgb() -ne $palette.Log.ToArgb() -or
+            $lblStatus.BackColor.ToArgb() -ne $palette.WarningBack.ToArgb()) {
+            throw "Theme colors were not applied correctly for $theme."
+        }
+        $expectedButton = if ($theme -eq 'Dark') { 'Light mode' } else { 'Dark mode' }
+        if ($btnTheme.Text -ne $expectedButton) { throw "Incorrect theme toggle label for $theme." }
+        Write-Output "Theme OK: $theme"
     }
 } finally {
     if ($null -ne $form) { $form.Dispose() }

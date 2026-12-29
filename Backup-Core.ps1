@@ -171,6 +171,7 @@ function Get-DefaultXivBackupConfig {
         JustBackupDir     = $script:DefaultJustBackupDir
         OutputDir         = (Join-Path $baseDir 'out')
         LogDir            = (Join-Path $baseDir 'logs')
+        Theme             = 'Light'
         IncludeMods       = $true
         IncludePenumbra   = $true
         IncludeOrphans    = $false
@@ -211,7 +212,14 @@ function Load-XivBackupConfig {
         }
     }
 
+    $cfg.Theme = Resolve-XivBackupTheme -Theme ([string]$cfg.Theme)
     return $cfg
+}
+
+function Resolve-XivBackupTheme {
+    param([string]$Theme)
+    if ($Theme -eq 'Dark') { return 'Dark' }
+    return 'Light'
 }
 
 function Save-XivBackupConfig {
@@ -230,6 +238,7 @@ function Save-XivBackupConfig {
         JustBackupDir     = [string]$Config.JustBackupDir
         OutputDir         = [string]$Config.OutputDir
         LogDir            = [string]$Config.LogDir
+        Theme             = (Resolve-XivBackupTheme -Theme ([string]$Config.Theme))
         IncludeMods       = [bool]$Config.IncludeMods
         IncludePenumbra   = [bool]$Config.IncludePenumbra
         IncludeOrphans    = $(if ($Config.ContainsKey('IncludeOrphans')) { [bool]$Config.IncludeOrphans } else { $false })

@@ -26,6 +26,7 @@ Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extr
 ## How to Run
 
 1. Double-click **`Run-Backup.vbs`** for the windowless launch. It opens the XivBackup window without a visible console.
+   Use **Dark mode** or **Light mode** in the header to switch themes. Your choice is saved immediately and restored on the next launch.
 2. Review or edit the pre-filled paths:
    - **Mods Folder** (default: `C:\FFXIV Mods`)
    - **XIVLauncher Dir** (default: `%APPDATA%\XIVLauncher`)
@@ -84,6 +85,7 @@ XivBackup/
 ├── Run-Backup.vbs           # Windowless double-click launcher (Windows Script Host)
 ├── Run-Backup.bat           # Optional console launcher for troubleshooting
 ├── XivBackup-UI.ps1         # WinForms GUI (runs backup in a background runspace)
+├── Ui-Theme.ps1             # Light and dark palettes and control styling
 ├── Backup-Core.ps1          # Core backup engine (no UI dependency)
 ├── tests/
 │   ├── Backup-Core.Tests.ps1

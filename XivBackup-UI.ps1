@@ -20,10 +20,11 @@ if (-not $script:CreatedNewMutex) {
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $corePath = Join-Path $scriptDir 'Backup-Core.ps1'
 $configPath = Join-Path $scriptDir 'config.json'
+$themePath = Join-Path $scriptDir 'Ui-Theme.ps1'
 
-if (-not (Test-Path -LiteralPath $corePath)) {
+if (-not (Test-Path -LiteralPath $corePath) -or -not (Test-Path -LiteralPath $themePath)) {
     [System.Windows.Forms.MessageBox]::Show(
-        "Could not find Backup-Core.ps1 at:`n$corePath",
+        "Could not find Backup-Core.ps1 or Ui-Theme.ps1 in:`n$scriptDir",
         'XivBackup - Startup Error',
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Error
@@ -34,7 +35,11 @@ if (-not (Test-Path -LiteralPath $corePath)) {
 }
 
 . $corePath
+. $themePath
 $initialCfg = Load-XivBackupConfig -LiteralPath $configPath
+$script:CurrentTheme = Resolve-XivBackupTheme $initialCfg.Theme
+$script:StatusKind = 'Ready'
+$script:Palette = Get-XivBackupPalette $script:CurrentTheme
 
 # Background run state
 $script:BackupRunning = $false
@@ -156,6 +161,18 @@ $subtitle.ForeColor = [System.Drawing.Color]::FromArgb(185, 204, 218)
 $subtitle.Location = New-Object System.Drawing.Point(27, 52)
 $subtitle.Size = New-Object System.Drawing.Size(480, 24)
 [void]$header.Controls.Add($subtitle)
+
+$themeArea = New-Object System.Windows.Forms.Panel
+$themeArea.Dock = [System.Windows.Forms.DockStyle]::Right
+$themeArea.Width = 156
+$themeArea.Padding = New-Object System.Windows.Forms.Padding(0, 22, 24, 22)
+[void]$header.Controls.Add($themeArea)
+$btnTheme = New-Object System.Windows.Forms.Button
+$btnTheme.Dock = [System.Windows.Forms.DockStyle]::Fill
+$btnTheme.Margin = New-Object System.Windows.Forms.Padding(0)
+$btnTheme.TabIndex = 0
+Set-BackupButtonStyle -Button $btnTheme
+[void]$themeArea.Controls.Add($btnTheme)
 
 $paths = New-SectionPanel -Title 'Backup locations' -Columns 3 -Rows 5
 $paths.Panel.Margin = New-Object System.Windows.Forms.Padding(24, 12, 24, 0)
@@ -327,32 +344,43 @@ $tbLog.ForeColor = [System.Drawing.Color]::FromArgb(220, 232, 241)
 $tbLog.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 [void]$activity.Controls.Add($tbLog, 0, 1)
 
+$script:ThemeControls = @{
+    Form = $form
+    Header = $header
+    Stripe = $stripe
+    Title = $titleLabel
+    Subtitle = $subtitle
+    Paths = $paths
+    Options = $options
+    Primary = $btnRun
+    ThemeButton = $btnTheme
+    Log = $tbLog
+    Status = $lblStatus
+}
+
 function Set-StatusBanner {
     param([string]$Kind, [string]$Text)
+    $script:StatusKind = $Kind
     $lblStatus.Text = $Text
-    switch ($Kind) {
-        'Success' {
-            $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(220, 245, 224)
-            $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(24, 92, 38)
-        }
-        'Warnings' {
-            $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(255, 243, 205)
-            $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(133, 100, 4)
-        }
-        'Failed' {
-            $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(248, 215, 218)
-            $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(114, 28, 36)
-        }
-        'Running' {
-            $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(217, 237, 247)
-            $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(20, 83, 128)
-        }
-        default {
-            $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(225, 233, 239)
-            $lblStatus.ForeColor = $script:Ink
-        }
-    }
+    Set-XivBackupStatusColors $lblStatus $script:Palette $Kind
 }
+
+Set-XivBackupTheme $script:ThemeControls $script:Palette $script:StatusKind
+$form.Add_Shown({ Set-XivBackupTitleBar $form $script:CurrentTheme })
+$btnTheme.Add_Click({
+    $script:CurrentTheme = $(if ($script:CurrentTheme -eq 'Dark') { 'Light' } else { 'Dark' })
+    $script:Palette = Get-XivBackupPalette $script:CurrentTheme
+    Set-XivBackupTheme $script:ThemeControls $script:Palette $script:StatusKind
+    $initialCfg.Theme = $script:CurrentTheme
+    try {
+        # Preserve the last saved backup settings when only the theme changes.
+        $savedCfg = Load-XivBackupConfig -LiteralPath $configPath
+        $savedCfg.Theme = $script:CurrentTheme
+        Save-XivBackupConfig -Config $savedCfg -LiteralPath $configPath
+    } catch {
+        $tbLog.AppendText("[WARN] Could not save theme preference: $($_.Exception.Message)" + [Environment]::NewLine)
+    }
+})
 
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 120
@@ -448,6 +476,7 @@ $btnRun.Add_Click({
         JustBackupDir     = $tbJbDir.Text.Trim()
         OutputDir         = $tbOut.Text.Trim()
         LogDir            = $(if (-not [string]::IsNullOrWhiteSpace([string]$initialCfg.LogDir)) { [string]$initialCfg.LogDir } else { Join-Path $scriptDir 'logs' })
+        Theme             = $script:CurrentTheme
         IncludeMods       = [bool]$chkMods.Checked
         IncludePenumbra   = [bool]$chkPenumbra.Checked
         IncludeOrphans    = [bool]$chkOrphans.Checked

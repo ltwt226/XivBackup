@@ -131,6 +131,7 @@ try {
         $cfg.JustBackupDir = 'D:\Backups'
         $cfg.IncludePenumbra = $false
         $cfg.IncludeOrphans = $true
+        $cfg.Theme = 'Dark'
         Save-XivBackupConfig -Config $cfg -LiteralPath $cfgPath
 
         $loaded = Load-XivBackupConfig -LiteralPath $cfgPath
@@ -138,6 +139,7 @@ try {
         Assert-Equal $loaded.JustBackupDir 'D:\Backups'
         Assert-Equal $loaded.IncludePenumbra $false
         Assert-Equal $loaded.IncludeOrphans $true
+        Assert-Equal $loaded.Theme 'Dark'
         Assert-False ($loaded.ContainsKey('OverrideJustBackupFile')) 'Should not persist OverrideJustBackupFile.'
     }
 
@@ -146,6 +148,17 @@ try {
         Write-Utf8NoBom -LiteralPath $badPath -Content '{ not valid json'
         $loaded = Load-XivBackupConfig -LiteralPath $badPath
         Assert-Equal $loaded.ModsDir 'C:\FFXIV Mods'
+        Assert-Equal $loaded.Theme 'Light'
+    }
+
+    Test-Case 'Theme defaults to light for older or invalid preferences' {
+        $themePath = Join-Path $tempRoot 'theme-config.json'
+        Write-Utf8NoBom -LiteralPath $themePath -Content '{"IncludeMods":true}'
+        Assert-Equal (Load-XivBackupConfig -LiteralPath $themePath).Theme 'Light'
+        Write-Utf8NoBom -LiteralPath $themePath -Content '{"Theme":"Unknown"}'
+        Assert-Equal (Load-XivBackupConfig -LiteralPath $themePath).Theme 'Light'
+        Write-Utf8NoBom -LiteralPath $themePath -Content '{"Theme":"dark"}'
+        Assert-Equal (Load-XivBackupConfig -LiteralPath $themePath).Theme 'Dark'
     }
 
     Write-Output ""
