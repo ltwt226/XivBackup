@@ -19,7 +19,7 @@
 
 ## Review Focus
 
-- Equal, older and malformed tags must not produce an update notice.
+- Equal and older tags produce no notice. Malformed release data fails a manual check.
 - A newer release without the installer must still offer its release page.
 - Offline startup stays quiet while a manual check explains the failure.
 - Canceled or interrupted downloads remove partial files.
@@ -31,39 +31,41 @@
 
 **Files:** Create `src/XivBackup.Core/UpdateChecker.cs` and `tests/XivBackup.Tests/UpdateCheckerTests.cs`. Modify `tests/XivBackup.Tests/Program.cs`.
 
-**Interfaces:** `UpdateChecker(HttpClient client)` and `Task<UpdateRelease?> CheckAsync(Version current, CancellationToken cancellationToken)`. `UpdateRelease` carries the version, release page URL and optional installer URL.
+**Interfaces:** `UpdateChecker(HttpClient client)` and `Task<UpdateRelease?> CheckAsync(Version current, CancellationToken cancellationToken)`. `UpdateRelease` carries the version, release page URL and optional installer URL. A null result means the release is not newer. Invalid release data throws `InvalidDataException`.
 
-- [ ] Write and register tests using a fake HTTP handler for `v1.2.0` versus `1.1.0.0`, equal and older versions, malformed tags, a missing installer and an HTTP error.
+- [ ] Write and register tests using a fake HTTP handler for `v1.2.0` versus `1.1.0.0`, `1.2.0.0` and `1.2.0.1`, malformed tags or response data, a missing installer and an HTTP error. Assert the request identifies XivBackup with a User-Agent.
 - [ ] Run `dotnet run --project tests/XivBackup.Tests` and confirm the new tests fail before implementation.
-- [ ] Implement the latest-release request, JSON parsing and four-part version comparison. Use the existing repository and exact installer filename.
+- [ ] Implement the latest-release request, User-Agent, JSON parsing and four-part version comparison. Normalize missing components to zero, parse stable `vX.Y.Z` tags as `X.Y.Z.0`, and select the exact installer filename.
 - [ ] Run the test runner and confirm all tests pass.
 
 ### Task 2: Installer download
 
 **Files:** Modify `src/XivBackup.Core/UpdateChecker.cs`, `tests/XivBackup.Tests/UpdateCheckerTests.cs` and `tests/XivBackup.Tests/Program.cs`.
 
-**Interfaces:** `Task<string> DownloadInstallerAsync(UpdateRelease release, string directory, IProgress<long>? progress, CancellationToken cancellationToken)` returns the completed installer path.
+**Interfaces:** `Task<string> DownloadInstallerAsync(UpdateRelease release, string directory, IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)` returns the completed installer path. `UpdateDownloadProgress` carries `BytesReceived` and nullable `TotalBytes`.
 
-- [ ] Add failing tests for successful bytes, cancellation, HTTP failure and missing installer URL. Assert that failed downloads leave no partial file.
+- [ ] Add failing tests for successful bytes, unknown length, cancellation, HTTP failure, missing installer URL and destination collisions. Assert that failed downloads leave no partial file and existing files remain untouched.
 - [ ] Run the tests and confirm the new cases fail.
-- [ ] Stream to a temporary file, report received bytes, and complete or clean up the file on success or failure.
+- [ ] Stream to a new temporary file, report bytes and optional total, and complete or clean up the file on success or failure. The UI supplies a unique directory under the system temporary directory.
 - [ ] Run the test runner and confirm all tests pass.
 
 ### Task 3: WinForms update flow
 
-**Files:** Modify `src/XivBackup.App/MainForm.cs`. Create `src/XivBackup.App/UpdateNotice.cs` if a separate control keeps the form manageable.
+**Files:** Modify `src/XivBackup.App/MainForm.cs` and `src/XivBackup.App/XivBackup.App.csproj`. Create `src/XivBackup.App/UpdateNotice.cs` if a separate control keeps the form manageable.
 
 **Interfaces:** Consume `UpdateChecker` and `UpdateRelease` from Core. Read the current assembly version and use the existing theme palette.
 
-- [ ] Add a **Check updates** action and a themed notice for newer releases. Start a cancellable check on `Shown` and report manual check results.
-- [ ] Add confirmation before download, cancellable download progress and a launch prompt after download. Prevent launch during a backup, close the app after launch, and report launch failures.
-- [ ] Explain the installed destination to portable users. Cancel in-flight update work when the form closes.
+- [ ] Read the version from the WinForms entry assembly. Add a **Check updates** action and a themed notice in a collapsible root-grid row. Start a cancellable check on `Shown`, keep automatic failures quiet, and report manual results.
+- [ ] Disable the update action during checks or downloads so startup and manual checks cannot overlap. Offer **View release** when no installer is present. Use indeterminate progress when total size is unknown.
+- [ ] Ask before downloading and again before launching. Prevent backup starts during the download flow and recheck `active` immediately before launch. Close after successful launch, and report launch failures.
+- [ ] Delete staged files when a launch is declined or fails. Keep a successfully launched file in the temporary directory for Windows cleanup. Detect portable mode using `LaunchOptions.InstalledMarkerFileName` beside the executable and explain that existing settings remain in the current data directory.
+- [ ] Coordinate update cancellation with the existing backup and form-closing flow. Cancel pending work on close and avoid updating disposed controls. Allow the checker, version and installer launcher to be injected for UI smoke testing.
 - [ ] Run `dotnet build XivBackup.slnx` and confirm the Windows app builds.
 
 ### Task 4: Documentation and verification
 
-**Files:** Modify `README.md` and `docs/development.md`.
+**Files:** Modify `README.md`, `docs/development.md` and `docs/ui-smoke-checklist.md`. Create a Windows smoke launcher under `tests/XivBackup.UiSmoke` that references the app and injects a fake HTTP handler, version and installer launcher. Grant that test project access to the internal form.
 
-- [ ] Document automatic checks, manual checks and the confirmed installation flow. Add a Windows smoke checklist for the notice, failures, cancellation and an active backup.
+- [ ] Document automatic checks, manual checks and the confirmed installation flow. Add smoke scenarios for newer, current, missing-asset and offline responses, canceled downloads, failed launches and an active backup. Check both themes and minimum window size.
 - [ ] Run `dotnet run --project tests/XivBackup.Tests` and `dotnet build XivBackup.slnx`.
 - [ ] Exercise the UI with simulated release responses and confirm the checklist before committing the task changes.
