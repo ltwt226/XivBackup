@@ -15,11 +15,7 @@ XivBackup is a Windows desktop app for backing up your **FINAL FANTASY XIV** mod
 3. Open **XivBackup** from the Start menu, or launch it on the final setup screen.
 4. Follow the steps under **Create a backup**.
 
-The installer targets 64-bit Windows and includes the .NET runtime. You do not need to install .NET or build the app yourself. If no installer is listed yet, a release with the setup file has not been published.
-
-XivBackup checks for newer releases when it opens. Select **Check updates** to check again. When an update is available, choose **Download and install**, then confirm when prompted. XivBackup closes after launching setup. Finish the installer and reopen the app.
-
-Updates wait until any backup is finished. If a release has no Windows installer, **View release** opens its page. You can also update manually by running a newer setup file. Portable settings stay in their current folder when setup installs the per-user app.
+The installer targets 64-bit Windows and includes the .NET runtime. You do not need to install .NET or build the app yourself.
 
 To remove the app, use **Settings → Apps → Installed apps**. Your settings, logs and backups are kept.
 
@@ -28,6 +24,16 @@ To remove the app, use **Settings → Apps → Installed apps**. Your settings, 
 1. Review the folders in **Backup locations**. Use **Browse** to change any that do not match your setup.
 2. Choose what to include in **Backup contents**, then click **Create Backup**.
 3. When the run finishes, click **Open Output** to find the ZIP. Use **Open Log** for details or warnings.
+
+### Update XivBackup
+
+Versions with the update checker look for a newer GitHub release when the app opens. You can also select **Check updates** at any time. An internet connection is needed for the check.
+
+1. When the update notice appears, finish any running backup.
+2. Select **Download and install** and confirm the download. You can cancel while it downloads.
+3. Confirm the installer launch. XivBackup closes, and you can finish setup and reopen the app.
+
+If the release has no Windows installer, **View release** opens its page. For older versions without the checker, or to update manually, download and run the newer setup file from the [Releases page](https://github.com/ltwt226/XivBackup/releases). Installing from a portable copy leaves its settings in their current folder.
 
 ### Other ways to run XivBackup
 
