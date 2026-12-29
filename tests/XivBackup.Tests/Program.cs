@@ -18,6 +18,7 @@ internal static class Program
             ("ZIP aborts on midstream and verification failures", BackupTests.FailureCleanup),
             ("ZIP preserves existing files and handles cancellation", BackupTests.CollisionAndCancellation),
             ("Backup service produces a usable archive", BackupTests.ServiceEndToEnd),
+            ("Launch options resolve portable paths", ConfigTests.LaunchOptionsResolvePaths),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

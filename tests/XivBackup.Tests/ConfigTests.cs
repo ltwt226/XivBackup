@@ -4,6 +4,17 @@ namespace XivBackup.Tests;
 
 internal static class ConfigTests
 {
+    public static Task LaunchOptionsResolvePaths()
+    {
+        using var temp = new TempDirectory();
+        Assert.Equal(temp.Path, LaunchOptions.Parse([], temp.Path).DataDir);
+        var other = Path.Combine(temp.Path, "other");
+        Assert.Equal(other, LaunchOptions.Parse(["--data-dir", other], temp.Path).DataDir);
+        bool rejected = false;
+        try { LaunchOptions.Parse(["--data-dir"], temp.Path); } catch (ArgumentException) { rejected = true; }
+        Assert.True(rejected);
+        return Task.CompletedTask;
+    }
     public static Task LegacyConfigDefaultsToLight()
     {
         using var temp = new TempDirectory();

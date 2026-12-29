@@ -13,7 +13,7 @@ public sealed class BackupService
     public BackupService(IPreflightProbe? probe = null, VerifiedZipWriter? writer = null)
     { this.probe = probe ?? new WindowsPreflightProbe(); this.writer = writer ?? new(); }
 
-    public async Task<BackupResult> RunAsync(BackupConfig config, string? overrideFile, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
+    public async Task<BackupResult> RunAsync(BackupConfig config, string? overrideFile, IProgress<BackupProgress>? progress, CancellationToken cancellationToken, Action<string>? logCallback = null)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         RunLog? log = null;
@@ -21,7 +21,7 @@ public sealed class BackupService
         void Warn(string message) => log!.Write("WARN", message);
         try
         {
-            log = new(config.LogDir);
+            log = new(config.LogDir, logCallback);
             log.Write("INFO", "Starting XivBackup run.");
             cancellationToken.ThrowIfCancellationRequested();
             Progress("Locating JustBackup archive...");
