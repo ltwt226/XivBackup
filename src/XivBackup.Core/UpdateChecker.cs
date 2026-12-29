@@ -31,8 +31,13 @@ public sealed class UpdateChecker(HttpClient client)
 
             Uri? installer = null;
             foreach (var asset in assets.EnumerateArray())
-                if (asset.ValueKind == JsonValueKind.Object && TryString(asset, "name", out var name) && name == InstallerName &&
-                    TryUrl(asset, "browser_download_url", out var url)) { installer = url; break; }
+            {
+                if (asset.ValueKind != JsonValueKind.Object || !TryString(asset, "name", out var name) || name != InstallerName) continue;
+                if (!TryUrl(asset, "browser_download_url", out var url))
+                    throw new InvalidDataException("The installer information is invalid.");
+                installer = url;
+                break;
+            }
 
             var normalized = new Version(current.Major, current.Minor, Math.Max(0, current.Build), Math.Max(0, current.Revision));
             return version > normalized ? new UpdateRelease(version, page!, installer) : null;

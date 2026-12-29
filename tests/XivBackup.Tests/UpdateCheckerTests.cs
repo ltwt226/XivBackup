@@ -43,6 +43,19 @@ internal static class UpdateCheckerTests
         await Assert.ThrowsAsync<HttpRequestException>(() => new UpdateChecker(failed).CheckAsync(new Version(1, 0), default));
     }
 
+    public static async Task MalformedInstallerAssetIsAnError()
+    {
+        foreach (var asset in new[]
+        {
+            """{"name":"XivBackup-Setup-win-x64.exe"}""",
+            """{"name":"XivBackup-Setup-win-x64.exe","browser_download_url":"not a URL"}"""
+        })
+        {
+            using var client = Client("""{"tag_name":"v2.0.0","html_url":"https://github.com/ltwt226/XivBackup/releases/tag/v2.0.0","assets":[""" + asset + "]}");
+            await Assert.ThrowsAsync<InvalidDataException>(() => new UpdateChecker(client).CheckAsync(new Version(1, 0), default));
+        }
+    }
+
     public static async Task RequestIdentifiesApp()
     {
         string? userAgent = null;

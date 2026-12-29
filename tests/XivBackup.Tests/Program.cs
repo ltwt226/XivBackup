@@ -9,6 +9,7 @@ internal static class Program
             ("Newer releases respect version boundaries", UpdateCheckerTests.NewerReleaseAndVersionBoundaries),
             ("Missing installer still offers release", UpdateCheckerTests.MissingInstallerStillOffersRelease),
             ("Invalid release and HTTP failures are reported", UpdateCheckerTests.InvalidReleaseAndHttpFailureAreErrors),
+            ("Malformed installer asset is reported", UpdateCheckerTests.MalformedInstallerAssetIsAnError),
             ("Release request identifies the app", UpdateCheckerTests.RequestIdentifiesApp),
             ("Download completes and reports progress", UpdateCheckerTests.DownloadCompletesAndReportsProgress),
             ("Canceled download removes partial file", UpdateCheckerTests.CanceledDownloadRemovesPartialFile),
