@@ -1,0 +1,23 @@
+XivBackup Report
+================
+Mods folder: <fixture>\mods
+XIVLauncher folder: <fixture>\launcher
+Total mod folders scanned: 1
+Mod metadata warnings: 0
+Orphaned Penumbra entries: 1
+Penumbra files queued: 2
+Dalamud config included: True
+
+JustBackup Archive:
+  File: fixture.zip
+  Source: <fixture>\justbackup\fixture.zip
+  Size (bytes): 22
+  SHA-256: 7c341904d914a4b5c6df1c16c51e467d97843bc8fa1fded25f5cdfce89599922
+
+Warnings (0):
+  (none)
+
+Errors (0):
+  (none)
+
+Note: Post-write .zip payload verification results are recorded in the run log under logs\.
