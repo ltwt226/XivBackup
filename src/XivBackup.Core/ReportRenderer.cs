@@ -1,0 +1,47 @@
+using System.Text;
+
+namespace XivBackup.Core;
+
+public sealed record JustBackupInfo(string Path, string FileName, long SizeBytes, DateTime LastWriteTime, double AgeDays, bool IsStale, string Sha256);
+public sealed record BackupReport(DateTime GeneratedAt, string ModsDir, string XIVLauncherDir, string OutputZipName,
+    int TotalMods, int ModWarnings, int OrphanCount, int PenumbraFileCount, bool DalamudIncluded,
+    JustBackupInfo? JustBackup, IReadOnlyList<string> Warnings, IReadOnlyList<string> Errors, double DurationSeconds);
+
+public static class ReportRenderer
+{
+    public static string Render(BackupReport r)
+    {
+        var b = new StringBuilder();
+        b.AppendLine("XivBackup Report").AppendLine("================")
+            .AppendLine($"Generated: {r.GeneratedAt:yyyy-MM-dd HH:mm:ss}")
+            .AppendLine($"Duration (before final zip verification): {r.DurationSeconds:F2}s")
+            .AppendLine($"Mods folder: {r.ModsDir}").AppendLine($"XIVLauncher folder: {r.XIVLauncherDir}")
+            .AppendLine($"Output archive: {r.OutputZipName}").AppendLine($"Total mod folders scanned: {r.TotalMods}")
+            .AppendLine($"Mod metadata warnings: {r.ModWarnings}").AppendLine($"Orphaned Penumbra entries: {r.OrphanCount}")
+            .AppendLine($"Penumbra files queued: {r.PenumbraFileCount}").AppendLine($"Dalamud config included: {r.DalamudIncluded}").AppendLine();
+        if (r.JustBackup is { } j)
+        {
+            b.AppendLine("JustBackup Archive:").AppendLine($"  File: {j.FileName}").AppendLine($"  Source: {j.Path}")
+                .AppendLine($"  Modified: {j.LastWriteTime}").AppendLine($"  Age (days): {j.AgeDays:F0}")
+                .AppendLine($"  Size (bytes): {j.SizeBytes}").AppendLine($"  SHA-256: {j.Sha256}");
+            if (j.FileName.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
+                b.AppendLine("  Note: Internal .7z integrity was not verified.");
+        }
+        else b.AppendLine("JustBackup Archive: Not included / not found");
+        foreach (var (title, entries) in new[] { ("Warnings", r.Warnings), ("Errors", r.Errors) })
+        {
+            b.AppendLine().AppendLine($"{title} ({entries.Count}):");
+            if (entries.Count == 0) b.AppendLine("  (none)");
+            foreach (var entry in entries) b.AppendLine($"  - {entry}");
+        }
+        return b.AppendLine().AppendLine("Note: Post-write .zip payload verification results are recorded in the run log under logs\\.").ToString();
+    }
+
+    public static string RestoreGuide()
+    {
+        using var stream = typeof(ReportRenderer).Assembly.GetManifestResourceStream("XivBackup.Core.RestoreGuide.md")
+            ?? throw new InvalidOperationException("Missing restore guide");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+}

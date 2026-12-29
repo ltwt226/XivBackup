@@ -11,6 +11,7 @@ internal static class Program
             ("Round trip preserves theme and paths", ConfigTests.RoundTripPreservesThemeAndPaths),
             ("Unicode folders and orphans", InventoryTests.UnicodeFoldersAndOrphans),
             ("Invalid metadata remains listed", InventoryTests.InvalidMetadataIsAnEntryWarning),
+            ("Manifest preserves timestamp and nested arrays", RenderingTests.ManifestCompatibility),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
