@@ -22,7 +22,7 @@ internal static class Program
             ("ZIP preserves existing files and handles cancellation", BackupTests.CollisionAndCancellation),
             ("Backup service produces a usable archive", BackupTests.ServiceEndToEnd),
             ("Launch options resolve portable paths", ConfigTests.LaunchOptionsResolvePaths),
-            ("PowerShell fixture matches .NET archive", ParityTests.PowerShellFixture),
+            ("Archive matches the reference fixture", ArchiveFixtureTests.MatchesReferenceArchive),
             ("Report reflects written archive and collision filename", BackupTests.ReportUsesWrittenArchiveAndFilename),
             ("Midstream cancellation removes partial output", BackupTests.MidstreamCancellation),
             ("Collision during verification retries with the correct report name", BackupTests.CollisionDuringVerification),
