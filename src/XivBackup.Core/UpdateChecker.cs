@@ -5,6 +5,7 @@ using System.Text.Json;
 namespace XivBackup.Core;
 
 public sealed record UpdateRelease(Version Version, Uri ReleaseUrl, Uri? InstallerUrl);
+public sealed record UpdateDownloadProgress(long BytesReceived, long? TotalBytes);
 
 public sealed class UpdateChecker(HttpClient client)
 {
@@ -37,6 +38,49 @@ public sealed class UpdateChecker(HttpClient client)
             return version > normalized ? new UpdateRelease(version, page!, installer) : null;
         }
         catch (JsonException ex) { throw new InvalidDataException("The release information is invalid.", ex); }
+    }
+
+    public async Task<string> DownloadInstallerAsync(UpdateRelease release, string directory,
+        IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (release.InstallerUrl is null) throw new InvalidOperationException("This release has no Windows installer.");
+        using var request = new HttpRequestMessage(HttpMethod.Get, release.InstallerUrl);
+        request.Headers.UserAgent.ParseAdd("XivBackup");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        long? total = response.Content.Headers.ContentLength;
+        using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
+        Directory.CreateDirectory(directory);
+        string destination = Path.Combine(directory, InstallerName), partial = destination + ".partial";
+        bool created = false;
+        try
+        {
+            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                created = true;
+                var buffer = new byte[81920];
+                long received = 0;
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int count = await input.ReadAsync(buffer, cancellationToken);
+                    if (count == 0) break;
+                    await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                    received += count;
+                    progress?.Report(new(received, total));
+                }
+                if (received == 0 || (total.HasValue && received != total.Value))
+                    throw new InvalidDataException("The installer download was incomplete.");
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(partial, destination);
+            created = false;
+            return destination;
+        }
+        finally
+        {
+            if (created) File.Delete(partial);
+        }
     }
 
     static bool TryString(JsonElement element, string property, out string value)

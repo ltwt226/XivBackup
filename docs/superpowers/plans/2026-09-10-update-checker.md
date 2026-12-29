@@ -44,10 +44,10 @@
 
 **Interfaces:** `Task<string> DownloadInstallerAsync(UpdateRelease release, string directory, IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)` returns the completed installer path. `UpdateDownloadProgress` carries `BytesReceived` and nullable `TotalBytes`.
 
-- [ ] Add failing tests for successful bytes, unknown length, cancellation, HTTP failure, missing installer URL and destination collisions. Assert that failed downloads leave no partial file and existing files remain untouched.
-- [ ] Run the tests and confirm the new cases fail.
-- [ ] Stream to a new temporary file, report bytes and optional total, and complete or clean up the file on success or failure. The UI supplies a unique directory under the system temporary directory.
-- [ ] Run the test runner and confirm all tests pass.
+- [x] Add failing tests for successful bytes, unknown length, cancellation, HTTP failure, missing installer URL and destination collisions. Assert that failed downloads leave no partial file and existing files remain untouched.
+- [x] Run the tests and confirm the new cases fail.
+- [x] Stream to a new temporary file, report bytes and optional total, and complete or clean up the file on success or failure. The UI supplies a unique directory under the system temporary directory.
+- [x] Run the test runner and confirm all tests pass.
 
 ### Task 3: WinForms update flow
 

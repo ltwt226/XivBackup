@@ -56,6 +56,54 @@ internal static class UpdateCheckerTests
         Assert.True(userAgent?.Contains("XivBackup", StringComparison.Ordinal) == true);
     }
 
+    static UpdateRelease DownloadRelease(bool hasInstaller = true) => new(new Version(1, 2, 0),
+        new Uri("https://github.com/ltwt226/XivBackup/releases/tag/v1.2.0"),
+        hasInstaller ? new Uri("https://github.com/ltwt226/XivBackup/releases/download/v1.2.0/XivBackup-Setup-win-x64.exe") : null);
+
+    public static async Task DownloadCompletesAndReportsProgress()
+    {
+        using var temp = new TempDirectory();
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StreamContent(new UnknownLengthStream([1, 2, 3])) }));
+        var reports = new List<UpdateDownloadProgress>();
+        var path = await new UpdateChecker(client).DownloadInstallerAsync(DownloadRelease(), temp.Path,
+            new InlineProgress<UpdateDownloadProgress>(reports.Add), default);
+        Assert.True(File.ReadAllBytes(path).SequenceEqual(new byte[] { 1, 2, 3 }));
+        Assert.Equal(3L, reports.Last().BytesReceived);
+        Assert.True(reports.Last().TotalBytes is null);
+        Assert.Equal(1, Directory.GetFiles(temp.Path).Length);
+    }
+
+    public static async Task CanceledDownloadRemovesPartialFile()
+    {
+        using var temp = new TempDirectory();
+        using var cancel = new CancellationTokenSource();
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent([1, 2, 3]) }));
+        var progress = new InlineProgress<UpdateDownloadProgress>(_ => cancel.Cancel());
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new UpdateChecker(client)
+            .DownloadInstallerAsync(DownloadRelease(), temp.Path, progress, cancel.Token));
+        Assert.Equal(0, Directory.GetFiles(temp.Path).Length);
+    }
+
+    public static async Task DownloadFailuresPreserveExistingFiles()
+    {
+        using var temp = new TempDirectory();
+        using var failed = Client("unavailable", HttpStatusCode.ServiceUnavailable);
+        await Assert.ThrowsAsync<HttpRequestException>(() => new UpdateChecker(failed)
+            .DownloadInstallerAsync(DownloadRelease(), temp.Path, null, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new UpdateChecker(failed)
+            .DownloadInstallerAsync(DownloadRelease(false), temp.Path, null, default));
+        var existing = Path.Combine(temp.Path, "XivBackup-Setup-win-x64.exe");
+        File.WriteAllText(existing, "keep");
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent([1, 2, 3]) }));
+        await Assert.ThrowsAsync<IOException>(() => new UpdateChecker(client)
+            .DownloadInstallerAsync(DownloadRelease(), temp.Path, null, default));
+        Assert.Equal("keep", File.ReadAllText(existing));
+        Assert.Equal(1, Directory.GetFiles(temp.Path).Length);
+    }
+
     static HttpClient Client(string json, HttpStatusCode status = HttpStatusCode.OK) =>
         new(new StubHandler(_ => Response(json, status)));
 
@@ -66,5 +114,16 @@ internal static class UpdateCheckerTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
+    }
+
+    sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
+    sealed class UnknownLengthStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
     }
 }
