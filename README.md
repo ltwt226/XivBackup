@@ -17,7 +17,11 @@ XivBackup is a Windows desktop app for backing up your **FINAL FANTASY XIV** mod
 
 The installer targets 64-bit Windows and includes the .NET runtime. You do not need to install .NET or build the app yourself. If no installer is listed yet, a release with the setup file has not been published.
 
-To update, download and run the newer setup file. To remove the app, use **Settings → Apps → Installed apps**. Your settings, logs and backups are kept.
+XivBackup checks for newer releases when it opens. Select **Check updates** to check again. When an update is available, choose **Download and install**, then confirm when prompted. XivBackup closes after launching setup. Finish the installer and reopen the app.
+
+Updates wait until any backup is finished. If a release has no Windows installer, **View release** opens its page. You can also update manually by running a newer setup file. Portable settings stay in their current folder when setup installs the per-user app.
+
+To remove the app, use **Settings → Apps → Installed apps**. Your settings, logs and backups are kept.
 
 ### Create a backup
 

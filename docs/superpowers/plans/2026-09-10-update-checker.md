@@ -55,17 +55,17 @@
 
 **Interfaces:** Consume `UpdateChecker` and `UpdateRelease` from Core. Read the current assembly version and use the existing theme palette.
 
-- [ ] Read the version from the WinForms entry assembly. Add a **Check updates** action and a themed notice in a collapsible root-grid row. Start a cancellable check on `Shown`, keep automatic failures quiet, and report manual results.
-- [ ] Disable the update action during checks or downloads so startup and manual checks cannot overlap. Offer **View release** when no installer is present. Use indeterminate progress when total size is unknown.
-- [ ] Ask before downloading and again before launching. Prevent backup starts during the download flow and recheck `active` immediately before launch. Close after successful launch, and report launch failures.
-- [ ] Delete staged files when a launch is declined or fails. Keep a successfully launched file in the temporary directory for Windows cleanup. Detect portable mode using `LaunchOptions.InstalledMarkerFileName` beside the executable and explain that existing settings remain in the current data directory.
-- [ ] Coordinate update cancellation with the existing backup and form-closing flow. Cancel pending work on close and avoid updating disposed controls. Allow the checker, version and installer launcher to be injected for UI smoke testing.
-- [ ] Run `dotnet build XivBackup.slnx` and confirm the Windows app builds.
+- [x] Read the version from the WinForms entry assembly. Add a **Check updates** action and a themed notice in a collapsible root-grid row. Start a cancellable check on `Shown`, keep automatic failures quiet, and report manual results.
+- [x] Disable the update action during checks or downloads so startup and manual checks cannot overlap. Offer **View release** when no installer is present. Use indeterminate progress when total size is unknown.
+- [x] Ask before downloading and again before launching. Prevent backup starts during the download flow and recheck `active` immediately before launch. Close after successful launch, and report launch failures.
+- [x] Delete staged files when a launch is declined or fails. Keep a successfully launched file in the temporary directory for Windows cleanup. Detect portable mode using `LaunchOptions.InstalledMarkerFileName` beside the executable and explain that existing settings remain in the current data directory.
+- [x] Coordinate update cancellation with the existing backup and form-closing flow. Cancel pending work on close and avoid updating disposed controls. Allow the checker, version and installer launcher to be injected for UI smoke testing.
+- [x] Run `dotnet build XivBackup.slnx` and confirm the Windows app builds.
 
 ### Task 4: Documentation and verification
 
 **Files:** Modify `README.md`, `docs/development.md` and `docs/ui-smoke-checklist.md`. Create a Windows smoke launcher under `tests/XivBackup.UiSmoke` that references the app and injects a fake HTTP handler, version and installer launcher. Grant that test project access to the internal form.
 
-- [ ] Document automatic checks, manual checks and the confirmed installation flow. Add smoke scenarios for newer, current, missing-asset and offline responses, canceled downloads, failed launches and an active backup. Check both themes and minimum window size.
-- [ ] Run `dotnet run --project tests/XivBackup.Tests` and `dotnet build XivBackup.slnx`.
-- [ ] Exercise the UI with simulated release responses and confirm the checklist before committing the task changes.
+- [x] Document automatic checks, manual checks and the confirmed installation flow. Add smoke scenarios for newer, current, missing-asset and offline responses, canceled downloads, failed launches and an active backup. Check both themes and minimum window size.
+- [x] Run the test runner and solution build.
+- [x] Exercise the UI with simulated release responses and confirm the checklist before committing the task changes.

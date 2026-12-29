@@ -41,6 +41,10 @@ The console test runner exits nonzero on failure. Tests use temporary directorie
 
 Use the [Windows UI smoke checklist](ui-smoke-checklist.md) for interactive checks. Point the app at a temporary data directory and synthetic inputs during testing.
 
+The update checker requests the latest stable release from the public GitHub repository. The app supplies its assembly version and owns the HTTP client. Tests inject an HTTP handler and never download or launch a real installer.
+
+For simulated Windows UI checks, run `dotnet run --project tests/XivBackup.UiSmoke` and choose a scenario. You can also pass a scenario after `--`, such as `-- slow`. The launcher uses temporary synthetic inputs and a fake installer launcher. The `backup` scenario delays ZIP verification for 15 seconds to make the active-backup state visible.
+
 ## Project layout
 
 - `src/XivBackup.App` contains the WinForms interface, themes, icons and publish profile.

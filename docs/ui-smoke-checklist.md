@@ -11,3 +11,16 @@ Use a temporary data directory and synthetic fixture inputs. Do not run backups 
 - [x] During a large synthetic backup, request close. Confirm cancellation and verify no partial ZIP remains.
 
 The published build was exercised with Windows UI automation and synthetic inputs. Light and dark window captures were inspected at normal and enlarged sizes. The close confirmation and cleanup were exercised with a 256 MiB synthetic archive.
+
+## Update checker
+
+Run `dotnet run --project tests/XivBackup.UiSmoke` and select a scenario. The launcher uses synthetic inputs and a fake installer launch.
+
+- [x] In `newer`, verify the notice in both themes. Confirm download and decline the launch prompt.
+- [x] In `minimum`, inspect both themes at minimum window size and confirm a simulated successful launch closes the app.
+- [x] In `current`, select **Check updates** and verify the up-to-date message.
+- [x] In `missing`, verify **View release** is offered in place of installation.
+- [x] In `offline`, confirm startup stays quiet and a manual check reports the failure.
+- [x] In `slow`, start and cancel a download. Confirm the notice returns. The download tests check partial-file cleanup.
+- [x] In `failed-launch`, confirm both prompts and verify the app remains open with an error.
+- [x] In `backup`, start a backup. During delayed verification, confirm the installation action is disabled. Close and cancel the backup.
