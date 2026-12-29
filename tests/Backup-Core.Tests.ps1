@@ -227,6 +227,116 @@ try {
         Assert-Equal $dress.Collections[0].Priority 10
         Assert-Equal $dress.Status 'OK'
     }
+
+    Write-Output ""
+    Write-Output "=== Task 3 - JustBackup Discovery, Preflight & Rendering ==="
+
+    Test-Case 'Find-LatestJustBackupArchive picks newest archive, computes SHA256, and warns when stale' {
+        $jbDir = Join-Path $tempRoot 'jb_dir'
+        [System.IO.Directory]::CreateDirectory($jbDir) | Out-Null
+        $oldFile = Join-Path $jbDir 'old.7z'
+        $newFile = Join-Path $jbDir 'newest.7z'
+        [System.IO.File]::WriteAllText($oldFile, 'old-data')
+        [System.IO.File]::WriteAllText($newFile, 'new-data')
+        [System.IO.File]::SetLastWriteTime($oldFile, (Get-Date).AddDays(-40))
+        [System.IO.File]::SetLastWriteTime($newFile, (Get-Date).AddDays(-20))
+
+        $logger = New-RunLogger -LogDirectory (Join-Path $tempRoot 'logs_t3a')
+        $info = Find-LatestJustBackupArchive -JustBackupDir $jbDir -XIVLauncherDir (Join-Path $tempRoot 'no_xiv') -OverrideFile '' -StaleDays 14 -Logger $logger
+        Assert-True $info.Found 'Expected archive to be found.'
+        Assert-Equal $info.FileName 'newest.7z'
+        Assert-True $info.IsStale 'Expected 20-day-old archive to be marked stale.'
+        Assert-Equal $info.Sha256.Length 64
+        Assert-True ($logger.Warnings.Count -ge 1) 'Expected stale warning in logger.'
+    }
+
+    Test-Case 'Find-LatestJustBackupArchive falls back to custom path in JustBackup.json' {
+        $customDir = Join-Path $tempRoot 'jb_custom'
+        $xivDir = Join-Path $tempRoot 'xiv_t3'
+        [System.IO.Directory]::CreateDirectory($customDir) | Out-Null
+        [System.IO.Directory]::CreateDirectory((Join-Path $xivDir 'pluginConfigs')) | Out-Null
+
+        $jbFile = Join-Path $customDir 'backup_from_json.zip'
+        [System.IO.File]::WriteAllText($jbFile, 'zip-placeholder')
+        $escaped = $customDir -replace '\\', '\\\\'
+        Write-Utf8NoBom -LiteralPath (Join-Path $xivDir 'pluginConfigs\JustBackup.json') -Content "{""BackupDirectory"":""$escaped""}"
+
+        $logger = New-RunLogger -LogDirectory (Join-Path $tempRoot 'logs_t3b')
+        $info = Find-LatestJustBackupArchive -JustBackupDir (Join-Path $tempRoot 'empty_jb') -XIVLauncherDir $xivDir -OverrideFile '' -StaleDays 14 -Logger $logger
+        Assert-True $info.Found 'Expected archive found via JustBackup.json.'
+        Assert-Equal $info.FileName 'backup_from_json.zip'
+    }
+
+    Test-Case 'Find-LatestJustBackupArchive respects override file and warns if missing' {
+        $logger = New-RunLogger -LogDirectory (Join-Path $tempRoot 'logs_t3c')
+        $missing = Join-Path $tempRoot 'does_not_exist.7z'
+        $info = Find-LatestJustBackupArchive -JustBackupDir '' -XIVLauncherDir '' -OverrideFile $missing -StaleDays 14 -Logger $logger
+        Assert-False $info.Found 'Missing override should report Found=false.'
+        Assert-Match $info.Warning 'override'
+    }
+
+    Test-Case 'Format-ModsMarkdown escapes pipes/newlines and Format-ModsJson preserves nested arrays' {
+        $inv = [pscustomobject]@{
+            TotalFolders = 1
+            WarningCount = 0
+            Mods = @(
+                [pscustomobject]@{
+                    FolderName  = 'Mod|One'
+                    Name        = "Pretty | Mod`nLine2"
+                    Author      = 'Alice'
+                    Version     = '1.0'
+                    Description = 'Desc'
+                    Website     = 'https://example.com'
+                    Collections = @(
+                        [pscustomobject]@{ Collection = 'Default'; Enabled = $true; Priority = 5 }
+                    )
+                    Status      = 'OK'
+                    Warning     = ''
+                }
+            )
+            Orphans = @(
+                [pscustomobject]@{
+                    FolderName  = 'GoneMod'
+                    Collections = @(
+                        [pscustomobject]@{ Collection = 'Default'; Enabled = $true; Priority = 1 }
+                    )
+                }
+            )
+        }
+
+        $md = Format-ModsMarkdown -Inventory $inv -GeneratedAt '2026-12-29 17:00:00'
+        Assert-Match $md 'Pretty \\\| Mod<br>Line2'
+        Assert-Match $md 'Default \(On, Prio 5\)'
+        Assert-Match $md '## Orphaned Penumbra Entries'
+        Assert-Match $md 'GoneMod'
+
+        $json = Format-ModsJson -Inventory $inv -GeneratedAt '2026-12-29 17:00:00'
+        $parsed = ConvertFrom-JsonSafe -Json $json
+        Assert-Equal $parsed['schemaVersion'] 1
+        Assert-Equal $parsed['mods'].Count 1
+        Assert-Equal $parsed['mods'][0]['Collections'].Count 1
+        Assert-Equal $parsed['orphans'].Count 1
+    }
+
+    Test-Case 'Invoke-PreflightChecks warns on running game processes without blocking' {
+        $modsDir = Join-Path $tempRoot 'pf_mods'
+        $outDir = Join-Path $tempRoot 'pf_out'
+        [System.IO.Directory]::CreateDirectory($modsDir) | Out-Null
+        [System.IO.Directory]::CreateDirectory($outDir) | Out-Null
+
+        $cfg = Get-DefaultXivBackupConfig
+        $cfg.ModsDir = $modsDir
+        $cfg.OutputDir = $outDir
+        $cfg.IncludePenumbra = $false
+        $cfg.IncludeJustBackup = $false
+        $cfg.IncludeDalamud = $false
+
+        $logger = New-RunLogger -LogDirectory (Join-Path $tempRoot 'logs_t3d')
+        $pf = Invoke-PreflightChecks -Config $cfg -JustBackupInfo $null -RunningProcessNames @('ffxiv_dx11') -Logger $logger
+        Assert-True $pf.CanProceed 'Running game should warn, not block.'
+        Assert-Equal $pf.RunningProcesses.Count 1
+        Assert-True ($logger.Warnings.Count -ge 1) 'Expected running process warning.'
+    }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

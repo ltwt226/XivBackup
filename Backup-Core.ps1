@@ -514,3 +514,464 @@ function Get-ModInventory {
         WarningCount = $warningCount
     }
 }
+
+function Get-FileSha256Shared {
+    param([Parameter(Mandatory = $true)][string]$LiteralPath)
+
+    $fs = $null
+    $sha = $null
+    try {
+        $fs = New-Object System.IO.FileStream(
+            $LiteralPath,
+            [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read,
+            [System.IO.FileShare]::ReadWrite
+        )
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $hashBytes = $sha.ComputeHash($fs)
+        return ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+    } finally {
+        if ($null -ne $sha) { $sha.Dispose() }
+        if ($null -ne $fs) { $fs.Dispose() }
+    }
+}
+
+function Find-LatestJustBackupArchive {
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()][string]$JustBackupDir = '',
+        [AllowEmptyString()][string]$XIVLauncherDir = '',
+        [AllowEmptyString()][string]$OverrideFile = '',
+        [int]$StaleDays = 14,
+        [object]$Logger = $null
+    )
+
+    $result = [pscustomobject]@{
+        Found         = $false
+        Path          = $null
+        FileName      = ''
+        SizeBytes     = 0L
+        LastWriteTime = $null
+        AgeDays       = 0
+        IsStale       = $false
+        Sha256        = ''
+        Warning       = ''
+    }
+
+    $chosenFile = $null
+
+    if (-not [string]::IsNullOrWhiteSpace($OverrideFile)) {
+        if ([System.IO.File]::Exists($OverrideFile)) {
+            $chosenFile = New-Object System.IO.FileInfo($OverrideFile)
+        } else {
+            $msg = "Selected JustBackup override file was not found: '$OverrideFile'"
+            $result.Warning = $msg
+            if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+            return $result
+        }
+    } else {
+        $searchDirs = New-Object System.Collections.Generic.List[string]
+        if (-not [string]::IsNullOrWhiteSpace($JustBackupDir)) {
+            $searchDirs.Add($JustBackupDir) | Out-Null
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($XIVLauncherDir)) {
+            $jbConfigPath = Join-Path $XIVLauncherDir 'pluginConfigs\JustBackup.json'
+            if ([System.IO.File]::Exists($jbConfigPath)) {
+                try {
+                    $jbCfgRaw = Read-Utf8TextShared -LiteralPath $jbConfigPath
+                    $jbCfg = ConvertFrom-JsonSafe -Json $jbCfgRaw
+                    if ($jbCfg -is [System.Collections.IDictionary]) {
+                        foreach ($prop in @('BackupDirectory', 'BackupPath', 'OutputDirectory', 'Folder', 'Path')) {
+                            $candidate = [string](Get-DictionaryValue -Dict $jbCfg -Key $prop -Default '')
+                            if (-not [string]::IsNullOrWhiteSpace($candidate) -and -not $searchDirs.Contains($candidate)) {
+                                $searchDirs.Add($candidate) | Out-Null
+                            }
+                        }
+                    }
+                } catch {
+                    if ($null -ne $Logger) {
+                        $Logger.Log('WARN', "Could not parse JustBackup.json at '$jbConfigPath': $($_.Exception.Message)")
+                    }
+                }
+            }
+        }
+
+        $candidates = New-Object System.Collections.Generic.List[System.IO.FileInfo]
+        foreach ($dir in $searchDirs) {
+            if ([System.IO.Directory]::Exists($dir)) {
+                try {
+                    $di = New-Object System.IO.DirectoryInfo($dir)
+                    foreach ($fi in $di.GetFiles('*', [System.IO.SearchOption]::TopDirectoryOnly)) {
+                        $ext = $fi.Extension.ToLowerInvariant()
+                        if ($ext -eq '.7z' -or $ext -eq '.zip') {
+                            $candidates.Add($fi) | Out-Null
+                        }
+                    }
+                } catch {
+                    if ($null -ne $Logger) {
+                        $Logger.Log('WARN', "Could not scan JustBackup folder '$dir': $($_.Exception.Message)")
+                    }
+                }
+            }
+        }
+
+        if ($candidates.Count -eq 0) {
+            $checked = ($searchDirs -join '; ')
+            $msg = "No JustBackup archive (.7z/.zip) found in searched folder(s): $checked"
+            $result.Warning = $msg
+            if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+            return $result
+        }
+
+        $chosenFile = $candidates | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    }
+
+    if ($chosenFile.Length -le 0) {
+        $msg = "JustBackup archive '$($chosenFile.FullName)' is empty (0 bytes)."
+        $result.Warning = $msg
+        if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+        return $result
+    }
+
+    $sha256 = ''
+    try {
+        $sha256 = Get-FileSha256Shared -LiteralPath $chosenFile.FullName
+    } catch {
+        $msg = "Could not read/hash JustBackup archive '$($chosenFile.FullName)': $($_.Exception.Message)"
+        $result.Warning = $msg
+        if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+        return $result
+    }
+
+    $ageDays = [int][Math]::Floor(((Get-Date) - $chosenFile.LastWriteTime).TotalDays)
+    if ($ageDays -lt 0) { $ageDays = 0 }
+    $isStale = ($ageDays -gt $StaleDays)
+
+    $result.Found = $true
+    $result.Path = $chosenFile.FullName
+    $result.FileName = $chosenFile.Name
+    $result.SizeBytes = [long]$chosenFile.Length
+    $result.LastWriteTime = $chosenFile.LastWriteTime
+    $result.AgeDays = $ageDays
+    $result.IsStale = $isStale
+    $result.Sha256 = $sha256
+
+    if ($isStale) {
+        $msg = "Latest JustBackup archive '$($chosenFile.Name)' is $ageDays days old (threshold: $StaleDays days)."
+        $result.Warning = $msg
+        if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+    } elseif ($null -ne $Logger) {
+        $Logger.Log('INFO', "Selected JustBackup archive: '$($chosenFile.FullName)' ($($chosenFile.Length) bytes, $ageDays day(s) old).")
+    }
+
+    return $result
+}
+
+function Invoke-PreflightChecks {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]$Config,
+
+        [object]$JustBackupInfo = $null,
+
+        [string[]]$RunningProcessNames = $null,
+
+        [object]$Logger = $null
+    )
+
+    $warnings = New-Object System.Collections.Generic.List[string]
+    $fatalReason = ''
+
+    $anyEnabled = ([bool]$Config.IncludeMods -or [bool]$Config.IncludePenumbra -or [bool]$Config.IncludeJustBackup -or [bool]$Config.IncludeDalamud)
+    if (-not $anyEnabled) {
+        $fatalReason = 'No backup components are selected.'
+        if ($null -ne $Logger) { $Logger.Log('ERROR', $fatalReason) }
+        return [pscustomobject]@{
+            CanProceed       = $false
+            FatalReason      = $fatalReason
+            RunningProcesses = @()
+            Warnings         = @($warnings.ToArray())
+            FreeSpaceBytes   = 0L
+        }
+    }
+
+    if ([bool]$Config.IncludeMods -and -not [System.IO.Directory]::Exists([string]$Config.ModsDir)) {
+        $msg = "Mods folder does not exist: '$($Config.ModsDir)'"
+        $warnings.Add($msg) | Out-Null
+        if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+    }
+
+    if (([bool]$Config.IncludePenumbra -or [bool]$Config.IncludeDalamud) -and -not [System.IO.Directory]::Exists([string]$Config.XIVLauncherDir)) {
+        $msg = "XIVLauncher folder does not exist: '$($Config.XIVLauncherDir)'"
+        $warnings.Add($msg) | Out-Null
+        if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+    }
+
+    # Check output directory exists/can be created and is writable
+    $outDir = [string]$Config.OutputDir
+    if ([string]::IsNullOrWhiteSpace($outDir)) {
+        $fatalReason = 'Output folder path is empty.'
+        if ($null -ne $Logger) { $Logger.Log('ERROR', $fatalReason) }
+        return [pscustomobject]@{
+            CanProceed       = $false
+            FatalReason      = $fatalReason
+            RunningProcesses = @()
+            Warnings         = @($warnings.ToArray())
+            FreeSpaceBytes   = 0L
+        }
+    }
+
+    try {
+        if (-not [System.IO.Directory]::Exists($outDir)) {
+            [System.IO.Directory]::CreateDirectory($outDir) | Out-Null
+        }
+        $probe = Join-Path $outDir (".xivbackup_write_test_" + [guid]::NewGuid().ToString('N'))
+        [System.IO.File]::WriteAllText($probe, 'ok', $script:Utf8NoBom)
+        [System.IO.File]::Delete($probe)
+    } catch {
+        $fatalReason = "Output folder '$outDir' is not writable: $($_.Exception.Message)"
+        if ($null -ne $Logger) { $Logger.Log('ERROR', $fatalReason) }
+        return [pscustomobject]@{
+            CanProceed       = $false
+            FatalReason      = $fatalReason
+            RunningProcesses = @()
+            Warnings         = @($warnings.ToArray())
+            FreeSpaceBytes   = 0L
+        }
+    }
+
+    # Free disk space check
+    $freeBytes = 0L
+    try {
+        $rootPath = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($outDir))
+        $driveInfo = New-Object System.IO.DriveInfo($rootPath)
+        $freeBytes = [long]$driveInfo.AvailableFreeSpace
+    } catch {
+        $freeBytes = 0L
+    }
+
+    $requiredBytes = 52428800L # 50 MB baseline headroom
+    if ($null -ne $JustBackupInfo -and $JustBackupInfo.Found) {
+        $requiredBytes += [long]$JustBackupInfo.SizeBytes
+    }
+    if ($freeBytes -gt 0 -and $freeBytes -lt $requiredBytes) {
+        $fatalReason = "Insufficient free disk space on output drive. Available: $freeBytes bytes, required: $requiredBytes bytes."
+        if ($null -ne $Logger) { $Logger.Log('ERROR', $fatalReason) }
+        return [pscustomobject]@{
+            CanProceed       = $false
+            FatalReason      = $fatalReason
+            RunningProcesses = @()
+            Warnings         = @($warnings.ToArray())
+            FreeSpaceBytes   = $freeBytes
+        }
+    }
+
+    # Detect running FFXIV / XIVLauncher (warning only, never blocks)
+    $foundProcs = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $RunningProcessNames) {
+        foreach ($p in $RunningProcessNames) {
+            if ($p -in @('ffxiv_dx11', 'XIVLauncher')) {
+                $foundProcs.Add($p) | Out-Null
+            }
+        }
+    } else {
+        foreach ($procName in @('ffxiv_dx11', 'XIVLauncher')) {
+            try {
+                $p = Get-Process -Name $procName -ErrorAction SilentlyContinue
+                if ($null -ne $p) {
+                    $foundProcs.Add($procName) | Out-Null
+                }
+            } catch {
+                # Non-fatal if process query fails
+            }
+        }
+    }
+
+    if ($foundProcs.Count -gt 0) {
+        $procList = ($foundProcs -join ', ')
+        $msg = "Detected running process(es): $procList. Continuing backup, but live config files may be mid-write or temporarily locked."
+        $warnings.Add($msg) | Out-Null
+        if ($null -ne $Logger) { $Logger.Log('WARN', $msg) }
+    }
+
+    return [pscustomobject]@{
+        CanProceed       = $true
+        FatalReason      = ''
+        RunningProcesses = @($foundProcs.ToArray())
+        Warnings         = @($warnings.ToArray())
+        FreeSpaceBytes   = $freeBytes
+    }
+}
+
+function Format-CollectionSummary {
+    param([array]$Collections)
+
+    if ($null -eq $Collections -or $Collections.Count -eq 0) {
+        return ''
+    }
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($c in $Collections) {
+        $state = $(if ($c.Enabled) { 'On' } else { 'Off' })
+        $parts.Add("$($c.Collection) ($state, Prio $($c.Priority))") | Out-Null
+    }
+    return ($parts -join '; ')
+}
+
+function Format-ModsMarkdown {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [psobject]$Inventory,
+
+        [Parameter(Mandatory = $true)]
+        [string]$GeneratedAt
+    )
+
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine('# FFXIV Mod Inventory')
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine("- **Generated:** $GeneratedAt")
+    [void]$sb.AppendLine("- **Total mod folders:** $($Inventory.TotalFolders)")
+    [void]$sb.AppendLine("- **Warnings:** $($Inventory.WarningCount)")
+    [void]$sb.AppendLine("- **Orphaned Penumbra entries:** $($Inventory.Orphans.Count)")
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine('| Name | Exact Folder | Author | Version | Website | Penumbra Collections | Status |')
+    [void]$sb.AppendLine('| --- | --- | --- | --- | --- | --- | --- |')
+
+    foreach ($mod in $Inventory.Mods) {
+        $nameCell = Format-MarkdownCell -Value $mod.Name
+        $folderCell = Format-MarkdownCell -Value $mod.FolderName
+        $authorCell = Format-MarkdownCell -Value $mod.Author
+        $verCell = Format-MarkdownCell -Value $mod.Version
+        $webCell = Format-MarkdownCell -Value $mod.Website
+        $colCell = Format-MarkdownCell -Value (Format-CollectionSummary -Collections $mod.Collections)
+        $statusText = $mod.Status
+        if (-not [string]::IsNullOrWhiteSpace($mod.Warning)) {
+            $statusText = "$($mod.Status): $($mod.Warning)"
+        }
+        $statusCell = Format-MarkdownCell -Value $statusText
+        [void]$sb.AppendLine("| $nameCell | $folderCell | $authorCell | $verCell | $webCell | $colCell | $statusCell |")
+    }
+
+    if ($Inventory.Orphans.Count -gt 0) {
+        [void]$sb.AppendLine('')
+        [void]$sb.AppendLine('## Orphaned Penumbra Entries')
+        [void]$sb.AppendLine('These folder names appear in Penumbra collection JSONs but were not found on disk:')
+        [void]$sb.AppendLine('')
+        [void]$sb.AppendLine('| Exact Folder | Penumbra Collections |')
+        [void]$sb.AppendLine('| --- | --- |')
+        foreach ($orphan in $Inventory.Orphans) {
+            $folderCell = Format-MarkdownCell -Value $orphan.FolderName
+            $colCell = Format-MarkdownCell -Value (Format-CollectionSummary -Collections $orphan.Collections)
+            [void]$sb.AppendLine("| $folderCell | $colCell |")
+        }
+    }
+
+    return $sb.ToString()
+}
+
+function Format-ModsJson {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [psobject]$Inventory,
+
+        [Parameter(Mandatory = $true)]
+        [string]$GeneratedAt
+    )
+
+    $payload = [ordered]@{
+        schemaVersion = 1
+        generatedAt   = $GeneratedAt
+        totalFolders  = [int]$Inventory.TotalFolders
+        warningCount  = [int]$Inventory.WarningCount
+        mods          = @($Inventory.Mods)
+        orphans       = @($Inventory.Orphans)
+    }
+
+    return ($payload | ConvertTo-Json -Depth 8)
+}
+
+function Format-BackupReport {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]$Summary
+    )
+
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine('XivBackup Report')
+    [void]$sb.AppendLine('================')
+    [void]$sb.AppendLine("Generated: $($Summary.GeneratedAt)")
+    [void]$sb.AppendLine("Mods folder: $($Summary.ModsDir)")
+    [void]$sb.AppendLine("XIVLauncher folder: $($Summary.XIVLauncherDir)")
+    [void]$sb.AppendLine("Output archive: $($Summary.OutputZipName)")
+    [void]$sb.AppendLine("Total mod folders scanned: $($Summary.TotalMods)")
+    [void]$sb.AppendLine("Mod metadata warnings: $($Summary.ModWarnings)")
+    [void]$sb.AppendLine("Orphaned Penumbra entries: $($Summary.OrphanCount)")
+    [void]$sb.AppendLine("Penumbra files queued: $($Summary.PenumbraFileCount)")
+    [void]$sb.AppendLine("Dalamud config included: $($Summary.DalamudIncluded)")
+    [void]$sb.AppendLine('')
+
+    if ($null -ne $Summary.JustBackupInfo -and $Summary.JustBackupInfo.Found) {
+        $jb = $Summary.JustBackupInfo
+        [void]$sb.AppendLine('JustBackup Archive:')
+        [void]$sb.AppendLine("  File: $($jb.FileName)")
+        [void]$sb.AppendLine("  Source: $($jb.Path)")
+        [void]$sb.AppendLine("  Modified: $($jb.LastWriteTime)")
+        [void]$sb.AppendLine("  Age (days): $($jb.AgeDays)")
+        [void]$sb.AppendLine("  Size (bytes): $($jb.SizeBytes)")
+        [void]$sb.AppendLine("  SHA-256: $($jb.Sha256)")
+        if ($jb.FileName.ToLowerInvariant().EndsWith('.7z')) {
+            [void]$sb.AppendLine('  Note: Internal .7z integrity was not verified by PowerShell 5.1/.NET 4.x.')
+        }
+    } else {
+        [void]$sb.AppendLine('JustBackup Archive: Not included / not found')
+    }
+
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine("Warnings ($($Summary.Warnings.Count)):")
+    if ($Summary.Warnings.Count -eq 0) {
+        [void]$sb.AppendLine('  (none)')
+    } else {
+        foreach ($w in $Summary.Warnings) {
+            [void]$sb.AppendLine("  - $w")
+        }
+    }
+
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine('Note: Post-write .zip payload verification results are recorded in the run log under logs\.')
+    return $sb.ToString()
+}
+
+function Get-RestoreGuideMarkdown {
+    [CmdletBinding()]
+    param()
+
+    return @"
+# XivBackup Restore Guide
+
+## 1. Restore FFXIV Game Settings & Plugin Configs (JustBackup)
+If this archive includes a file under `justbackup/`, extract it first (usually with 7-Zip) and follow the official JustBackup guide:
+https://github.com/NightmareXIV/JustBackup/blob/master/README.md#restoring-a-backup
+
+- **Game config:** copy the backed-up game config folder contents into `Documents\My Games\FINAL FANTASY XIV - A Realm Reborn` and overwrite.
+- **Plugin configs:** clear or back up `%appdata%\XIVLauncher\pluginConfigs`, then copy the backed-up `plugins` folder contents into `%appdata%\XIVLauncher\pluginConfigs`.
+
+## 2. Restore Dalamud Config
+1. Close FFXIV and XIVLauncher completely.
+2. Copy `dalamud/dalamudConfig.json` into `%appdata%\XIVLauncher\dalamudConfig.json` and overwrite.
+
+## 3. Restore Penumbra State
+1. Close FFXIV and XIVLauncher completely.
+2. Copy `penumbra/Penumbra.json` into `%appdata%\XIVLauncher\pluginConfigs\Penumbra.json`.
+3. Copy `penumbra/Penumbra/` into `%appdata%\XIVLauncher\pluginConfigs\Penumbra/`.
+
+## 4. Re-download Mods (if rebuilding from scratch)
+Open `manifest/mods.md` (or `manifest/mods.json`) to see each mod's real name, author, version, source link, and Penumbra collection/priority state.
+
+**Important:** Penumbra links saved priorities and selected options to each mod's **exact folder name** in `C:\FFXIV Mods`. Restore or rename re-downloaded mod folders to match the `Exact Folder` column in `manifest/mods.md`.
+"@
+}
