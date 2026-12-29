@@ -2,7 +2,13 @@
 
 A lightweight, zero-dependency Windows backup tool for **FINAL FANTASY XIV** that packages your mod inventory, Penumbra state, Dalamud config, and latest JustBackup archive into a single verified `.zip` ready for cloud upload — without uploading tens of gigabytes of mod asset files.
 
-Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extra runtimes required).
+The new desktop app uses **C#**, **.NET 10**, and **WinForms**. The original Windows PowerShell 5.1 version remains available during the migration.
+
+The desktop workspace includes light and dark themes, a two-column layout for locations and backup contents, and a live activity log.
+
+| Light mode | Dark mode |
+| --- | --- |
+| ![XivBackup light workspace](docs/images/workspace-light.png) | ![XivBackup dark workspace](docs/images/workspace-dark.png) |
 
 ## What It Does
 
@@ -18,12 +24,48 @@ Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extr
 - **Restore Guide & Report**  
   Includes `RESTORE.md` and `manifest/backup-report.txt` with counts, duration, warnings, errors, and the bundled JustBackup archive's size, date, and SHA-256 hash.
 
-## Requirements
+## Run the .NET desktop app
+
+The published Windows x64 executable requires the **.NET 10 Windows Desktop Runtime**. Building from source also requires the **.NET 10 SDK**.
+
+From the repository root, build and run with
+
+```powershell
+dotnet build XivBackup.slnx
+dotnet run --project src/XivBackup.App
+```
+
+To publish a framework-dependent, single-file executable
+
+```powershell
+dotnet publish src/XivBackup.App -c Release -p:PublishProfile=WinX64
+& .\src\XivBackup.App\bin\Release\net10.0-windows\win-x64\publish\XivBackup.exe
+```
+
+Published builds keep settings and logs beside the executable by default. To reuse an existing installation's `config.json`, logs and default output location, pass its data directory
+
+```powershell
+& .\src\XivBackup.App\bin\Release\net10.0-windows\win-x64\publish\XivBackup.exe --data-dir "C:\Dev\XivBackup"
+```
+
+For a separate portable installation, copy `config.json` beside the executable. Explicit paths in the configuration remain unchanged. The one-off archive override is never saved.
+
+Run the .NET test suite with
+
+```powershell
+dotnet run --project tests/XivBackup.Tests
+```
+
+The parity test uses Windows PowerShell to generate a synthetic reference archive.
+
+## Legacy PowerShell version
+
+### Requirements
 
 - Windows 10 or 11 (uses built-in PowerShell 5.1 and .NET Framework 4.x WinForms).
 - *(Optional)* [JustBackup](https://github.com/NightmareXIV/JustBackup) for backing up FFXIV game settings and plugin configurations.
 
-## How to Run
+### How to Run
 
 1. Double-click **`Run-Backup.vbs`** for the windowless launch. It opens the XivBackup window without a visible console.
    Use **Dark mode** or **Light mode** in the header to switch themes. Your choice is saved immediately and restored on the next launch.
@@ -66,12 +108,14 @@ FFXIV-Backup-YYYY-MM-DD_HHmmss.zip
 
 ## Failure Handling & Safety
 
+The PowerShell implementation uses the following mechanisms.
+
 - **Fault isolation:** One missing/malformed `meta.json` or locked config file logs a warning with the exact path and continues instead of aborting the whole backup.
 - **Atomic & verified archives:** Builds to `<output>\<name>.zip.tmp` in the same folder as `out\`, stream-reads every entry back to verify integrity, and only then renames to `.zip`. Cleanup runs in `finally` so canceling mid-run doesn't leave orphaned `.zip.tmp` files.
 - **Large JSON & Unicode safe:** Uses `JavaScriptSerializer` with raised `MaxJsonLength` (avoids PowerShell 5.1's 2 MB `ConvertFrom-Json` limit), BOM-free UTF-8 outputs, explicit UTF-8 zip entry names, and `-LiteralPath` / .NET I/O everywhere.
 - **CLI exit codes:** When calling `Invoke-XivBackup` directly from PowerShell (`Backup-Core.ps1`), it returns `ExitCode`: `0` (success), `1` (completed with warnings), or `2` (failed).
 
-## Running the Tests
+### Running the PowerShell Tests
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Backup-Core.Tests.ps1
@@ -82,12 +126,18 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Ui-Layout.T
 
 ```text
 XivBackup/
+├── XivBackup.slnx           # .NET solution
+├── src/
+│   ├── XivBackup.App/       # WinForms desktop app and publish profile
+│   └── XivBackup.Core/      # Backup engine
 ├── Run-Backup.vbs           # Windowless double-click launcher (Windows Script Host)
 ├── Run-Backup.bat           # Optional console launcher for troubleshooting
 ├── XivBackup-UI.ps1         # WinForms GUI (runs backup in a background runspace)
 ├── Ui-Theme.ps1             # Light and dark palettes and control styling
 ├── Backup-Core.ps1          # Core backup engine (no UI dependency)
 ├── tests/
+│   ├── XivBackup.Tests/    # .NET test runner and parity checks
+│   ├── Fixtures/           # Synthetic PowerShell reference fixture
 │   ├── Backup-Core.Tests.ps1
 │   └── Ui-Layout.Tests.ps1  # Checks layout at multiple window sizes
 ├── config.json              # Created automatically on first run (git-ignored)

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/XivBackup.Core/XivBackup.Core.csproj" />
+  <Project Path="src/XivBackup.App/XivBackup.App.csproj" />
+  <Project Path="tests/XivBackup.Tests/XivBackup.Tests.csproj" />
+</Solution>
