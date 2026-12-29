@@ -145,6 +145,88 @@ try {
         $loaded = Load-XivBackupConfig -LiteralPath $badPath
         Assert-Equal $loaded.ModsDir 'C:\FFXIV Mods'
     }
+
+    Write-Output ""
+    Write-Output "=== Task 2 - Mod Scanner & Penumbra State ==="
+
+    Test-Case 'Get-PenumbraState parses collections and skips huge non-JSON files' {
+        $xivDir = Join-Path $tempRoot 'xiv_t2'
+        $penDir = Join-Path $xivDir 'pluginConfigs\Penumbra'
+        $colDir = Join-Path $penDir 'collections'
+        [System.IO.Directory]::CreateDirectory($colDir) | Out-Null
+
+        Write-Utf8NoBom -LiteralPath (Join-Path $xivDir 'pluginConfigs\Penumbra.json') -Content '{"ModDirectory":"C:\\FFXIV Mods"}'
+        Write-Utf8NoBom -LiteralPath (Join-Path $colDir 'col_default.json') -Content '{"Id":"id-1","Name":"Default","Settings":{"[Y] Sample Mod":{"Enabled":true,"Priority":10},"Orphan Mod":{"Enabled":false,"Priority":5}}}'
+        Write-Utf8NoBom -LiteralPath (Join-Path $colDir 'col_alt.json') -Content '{"Id":"id-2","Name":"Alt","Settings":{"[Y] Sample Mod":{"Enabled":false,"Priority":0}}}'
+
+        $logger = New-RunLogger -LogDirectory (Join-Path $tempRoot 'logs_t2a')
+        $state = Get-PenumbraState -XIVLauncherDir $xivDir -Logger $logger
+
+        Assert-True $state.Available 'Expected Penumbra state to be available.'
+        Assert-Equal $state.Collections.Count 2
+        Assert-True ($state.ModEntries.ContainsKey('[Y] Sample Mod')) 'Missing mod entry for [Y] Sample Mod.'
+        Assert-Equal $state.ModEntries['[Y] Sample Mod'].Count 2
+        Assert-True ($state.ModEntries.ContainsKey('Orphan Mod')) 'Missing orphan entry.'
+        Assert-True ($state.RawFiles.Count -ge 3) 'Expected raw files list to contain Penumbra.json and collection JSONs.'
+    }
+
+    Test-Case 'Get-ModInventory scans 1-level deep, handles brackets/Unicode, isolates meta.json faults, and reports orphans' {
+        $heart = [char]0x2665
+        $modsDir = Join-Path $tempRoot 'mods_t2'
+        [System.IO.Directory]::CreateDirectory($modsDir) | Out-Null
+
+        # Valid mod with brackets & Unicode + nested dummy folder (must NOT be scanned)
+        $m1 = Join-Path $modsDir "[Y$heart] Sample Mod"
+        $m1Nested = Join-Path $m1 'NestedFolder'
+        [System.IO.Directory]::CreateDirectory($m1Nested) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $m1 'meta.json') -Content '{"Name":"Pretty Dress","Author":"Artist","Version":"1.2.0","Description":"Cute","Website":"https://example.com/dress"}'
+        Write-Utf8NoBom -LiteralPath (Join-Path $m1Nested 'meta.json') -Content '{"Name":"Should Not Appear"}'
+
+        # Missing meta.json
+        $m2 = Join-Path $modsDir 'NoMetaMod'
+        [System.IO.Directory]::CreateDirectory($m2) | Out-Null
+
+        # Malformed JSON
+        $m3 = Join-Path $modsDir 'BrokenJsonMod'
+        [System.IO.Directory]::CreateDirectory($m3) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $m3 'meta.json') -Content '{ bad json'
+
+        # Empty file
+        $m4 = Join-Path $modsDir 'EmptyMetaMod'
+        [System.IO.Directory]::CreateDirectory($m4) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $m4 'meta.json') -Content '   '
+
+        # Non-object JSON
+        $m5 = Join-Path $modsDir 'ArrayMetaMod'
+        [System.IO.Directory]::CreateDirectory($m5) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $m5 'meta.json') -Content '["not","an","object"]'
+
+        $xivDir = Join-Path $tempRoot 'xiv_t2b'
+        $colDir = Join-Path $xivDir 'pluginConfigs\Penumbra\collections'
+        [System.IO.Directory]::CreateDirectory($colDir) | Out-Null
+        Write-Utf8NoBom -LiteralPath (Join-Path $colDir 'default.json') -Content ("{""Id"":""1"",""Name"":""Default"",""Settings"":{""[Y$heart] Sample Mod"":{""Enabled"":true,""Priority"":10},""MissingOnDisk"":{""Enabled"":true,""Priority"":3}}}")
+
+        $logger = New-RunLogger -LogDirectory (Join-Path $tempRoot 'logs_t2b')
+        $pen = Get-PenumbraState -XIVLauncherDir $xivDir -Logger $logger
+        $inv = Get-ModInventory -ModsDir $modsDir -PenumbraState $pen -Logger $logger
+
+        Assert-Equal $inv.TotalFolders 5
+        Assert-Equal $inv.Mods.Count 5
+        Assert-Equal $inv.WarningCount 4
+        Assert-Equal $inv.Orphans.Count 1
+        Assert-Equal $inv.Orphans[0].FolderName 'MissingOnDisk'
+
+        $dress = $inv.Mods | Where-Object { $_.FolderName -eq "[Y$heart] Sample Mod" }
+        Assert-Equal $dress.Name 'Pretty Dress'
+        Assert-Equal $dress.Author 'Artist'
+        Assert-Equal $dress.Version '1.2.0'
+        Assert-Equal $dress.Website 'https://example.com/dress'
+        Assert-Equal $dress.Collections.Count 1
+        Assert-Equal $dress.Collections[0].Collection 'Default'
+        Assert-Equal $dress.Collections[0].Enabled $true
+        Assert-Equal $dress.Collections[0].Priority 10
+        Assert-Equal $dress.Status 'OK'
+    }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
