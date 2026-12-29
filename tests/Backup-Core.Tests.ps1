@@ -130,12 +130,14 @@ try {
         $cfg.ModsDir = 'D:\MyMods'
         $cfg.JustBackupDir = 'D:\Backups'
         $cfg.IncludePenumbra = $false
+        $cfg.IncludeOrphans = $true
         Save-XivBackupConfig -Config $cfg -LiteralPath $cfgPath
 
         $loaded = Load-XivBackupConfig -LiteralPath $cfgPath
         Assert-Equal $loaded.ModsDir 'D:\MyMods'
         Assert-Equal $loaded.JustBackupDir 'D:\Backups'
         Assert-Equal $loaded.IncludePenumbra $false
+        Assert-Equal $loaded.IncludeOrphans $true
         Assert-False ($loaded.ContainsKey('OverrideJustBackupFile')) 'Should not persist OverrideJustBackupFile.'
     }
 
@@ -561,7 +563,7 @@ try {
         Assert-Match $reportText 'close FFXIV'
     }
 
-    Test-Case 'IncludeOrphans=$false excludes orphan entries from mods.md and mods.json while reporting count' {
+    Test-Case 'IncludeOrphans controls manifest entries and defaults to off for older configurations' {
         $modsDir = Join-Path $tempRoot 'no_orph_mods'
         $xivDir = Join-Path $tempRoot 'no_orph_xiv'
         $outDir = Join-Path $tempRoot 'no_orph_out'
@@ -608,6 +610,42 @@ try {
         Assert-Equal $parsed['orphans'].Count 0
         Assert-Equal $parsed['orphansIncluded'] $false
         Assert-Equal $parsed['orphanCount'] 1
+
+        # Older callers may provide a configuration without IncludeOrphans.
+        $cfg.Remove('IncludeOrphans')
+        $cfg.OutputDir = Join-Path $tempRoot 'legacy_orph_out'
+        $legacy = Invoke-XivBackup -Config $cfg -RunningProcessNames @()
+        Assert-Equal $legacy.Status 'Success'
+        $legacyZip = [System.IO.Compression.ZipFile]::OpenRead($legacy.ZipPath)
+        try {
+            $legacyEntry = $legacyZip.GetEntry('manifest/mods.json')
+            $legacyReader = New-Object System.IO.StreamReader($legacyEntry.Open(), [System.Text.Encoding]::UTF8)
+            try { $legacyJson = ConvertFrom-JsonSafe -Json $legacyReader.ReadToEnd() } finally { $legacyReader.Dispose() }
+            Assert-Equal $legacyJson['orphansIncluded'] $false
+            Assert-Equal $legacyJson['orphans'].Count 0
+            Assert-Equal $legacyJson['orphanCount'] 1
+        } finally {
+            $legacyZip.Dispose()
+        }
+
+        $cfg.IncludeOrphans = $true
+        $cfg.OutputDir = Join-Path $tempRoot 'included_orph_out'
+        $included = Invoke-XivBackup -Config $cfg -RunningProcessNames @()
+        Assert-Equal $included.Status 'Success'
+        $includedZip = [System.IO.Compression.ZipFile]::OpenRead($included.ZipPath)
+        try {
+            $includedReader = New-Object System.IO.StreamReader($includedZip.GetEntry('manifest/mods.json').Open(), [System.Text.Encoding]::UTF8)
+            try { $includedJson = ConvertFrom-JsonSafe -Json $includedReader.ReadToEnd() } finally { $includedReader.Dispose() }
+            Assert-Equal $includedJson['orphansIncluded'] $true
+            Assert-Equal $includedJson['orphans'].Count 1
+            Assert-Equal $includedJson['orphans'][0]['FolderName'] 'OldGoneMod'
+            $includedMdReader = New-Object System.IO.StreamReader($includedZip.GetEntry('manifest/mods.md').Open(), [System.Text.Encoding]::UTF8)
+            try { $includedMd = $includedMdReader.ReadToEnd() } finally { $includedMdReader.Dispose() }
+            Assert-Match $includedMd '## Orphaned Penumbra Entries'
+            Assert-Match $includedMd 'OldGoneMod'
+        } finally {
+            $includedZip.Dispose()
+        }
     }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {

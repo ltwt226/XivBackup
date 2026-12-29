@@ -237,7 +237,7 @@ function Save-XivBackupConfig {
         IncludeDalamud    = [bool]$Config.IncludeDalamud
     }
 
-    $json = $toSave | ConvertTo-Json -Depth 4
+    $json = $toSave | ConvertTo-Json -Depth 8
     Write-Utf8NoBom -LiteralPath $LiteralPath -Content $json
 }
 
@@ -1340,7 +1340,7 @@ function Invoke-XivBackup {
 
         # Mod inventory
         $inventory = $null
-        $includeOrphans = $(if ($Config.ContainsKey('IncludeOrphans')) { [bool]$Config.IncludeOrphans } else { $true })
+        $includeOrphans = $(if ($Config.ContainsKey('IncludeOrphans')) { [bool]$Config.IncludeOrphans } else { $false })
         if ([bool]$Config.IncludeMods -and [System.IO.Directory]::Exists([string]$Config.ModsDir)) {
             & $reportProgress 'Scanning mod folders and meta.json files...'
             $inventory = Get-ModInventory -ModsDir ([string]$Config.ModsDir) -PenumbraState $penumbraState -Logger $logger

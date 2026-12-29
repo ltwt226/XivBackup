@@ -28,6 +28,8 @@ if (-not (Test-Path -LiteralPath $corePath)) {
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Error
     ) | Out-Null
+    try { $script:InstanceMutex.ReleaseMutex() } catch { }
+    $script:InstanceMutex.Dispose()
     exit 2
 }
 
@@ -140,9 +142,14 @@ $grp.Controls.Add($chkPenumbra)
 $chkOrphans = New-Object System.Windows.Forms.CheckBox
 $chkOrphans.Text = 'Orphaned Penumbra entries (uninstalled mods)'
 $chkOrphans.Checked = $(if ($initialCfg.ContainsKey('IncludeOrphans')) { [bool]$initialCfg.IncludeOrphans } else { $false })
+$chkOrphans.Enabled = $chkMods.Checked
 $chkOrphans.Location = New-Object System.Drawing.Point(16, 70)
 $chkOrphans.Size = New-Object System.Drawing.Size(320, 22)
 $grp.Controls.Add($chkOrphans)
+
+$chkMods.Add_CheckedChanged({
+    $chkOrphans.Enabled = $chkMods.Checked
+})
 
 $chkJb = New-Object System.Windows.Forms.CheckBox
 $chkJb.Text = 'Latest JustBackup archive'

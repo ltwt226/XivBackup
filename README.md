@@ -10,7 +10,7 @@ Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extr
   Scans your Penumbra mod folder (1 level deep) and extracts each mod's real name, exact folder name, author, version, description, and website/source link from `meta.json`.
   - Handles folder names with brackets (`[`, `]`), Unicode symbols, and FFXIV Private Use Area glyphs cleanly without wildcard errors or mojibake.
 - **Penumbra State (`penumbra/`)**  
-  Copies `Penumbra.json` and the `pluginConfigs\Penumbra\` folder, and cross-references your collection JSONs to annotate each mod with explicit per-collection status (e.g., `Default (On, Prio 10); Alt (Off, Prio 0)`). Uninstalled mods still referenced in Penumbra collections are listed separately under **Orphaned Penumbra Entries**.
+  Copies `Penumbra.json` and the `pluginConfigs\Penumbra\` folder, and cross-references your collection JSONs to annotate each mod with explicit per-collection status (e.g., `Default (On, Prio 10); Alt (Off, Prio 0)`). Uninstalled mods still referenced in Penumbra collections can optionally be listed separately under **Orphaned Penumbra Entries** in the mod manifest (off by default; their total count is always recorded). The toggle affects the generated manifest only. Raw Penumbra state is copied unchanged when selected.
 - **Dalamud Config (`dalamud/`)**  
   Saves a copy of `dalamudConfig.json` directly from `%APPDATA%\XIVLauncher`.
 - **JustBackup Archive (`justbackup/`)**  
@@ -32,8 +32,10 @@ Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extr
    - **JustBackup Folder** (default: `%LOCALAPPDATA%\JustBackup` — remembers the *folder*, not a pinned file, so it always grabs the newest archive)
    - **Override Archive (once)** — optional one-off archive picker (not saved between runs)
    - **Output Folder** (default: `.\out`)
-3. Choose which components to include and click **Create Backup**.
+3. Choose which components to include (such as whether to include **Orphaned Penumbra entries**, which is off by default) and click **Create Backup**.
 4. When finished, click **Open Output** to grab the `.zip` (for uploading to your cloud drive) or **Open Log** to inspect the run details.
+
+> **Single-instance guard:** Launching `Run-Backup.bat` while XivBackup is already open displays a notice instead of starting a second window.
 
 > **Tip:** You *can* run XivBackup while FFXIV / XIVLauncher are open — it will log a warning and continue. Closing the game first just guarantees the latest config changes are flushed to disk and not locked mid-write.
 
@@ -48,7 +50,7 @@ Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extr
 ```text
 FFXIV-Backup-YYYY-MM-DD_HHmmss.zip
 ├── manifest/
-│   ├── mods.md              # Human-readable mod table + orphaned Penumbra entries
+│   ├── mods.md              # Human-readable mod table and optional orphaned entries
 │   ├── mods.json            # Structured inventory (schemaVersion 1)
 │   └── backup-report.txt    # Counts, duration, warnings, errors, JustBackup SHA-256
 ├── penumbra/
