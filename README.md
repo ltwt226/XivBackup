@@ -74,6 +74,7 @@ FFXIV-Backup-YYYY-MM-DD_HHmmss.zip
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Backup-Core.Tests.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Ui-Layout.Tests.ps1
 ```
 
 ## Project Layout
@@ -85,7 +86,8 @@ XivBackup/
 ├── XivBackup-UI.ps1         # WinForms GUI (runs backup in a background runspace)
 ├── Backup-Core.ps1          # Core backup engine (no UI dependency)
 ├── tests/
-│   └── Backup-Core.Tests.ps1
+│   ├── Backup-Core.Tests.ps1
+│   └── Ui-Layout.Tests.ps1  # Checks layout at multiple window sizes
 ├── config.json              # Created automatically on first run (git-ignored)
 ├── logs/                    # Timestamped run logs (git-ignored)
 └── out/                     # Generated backup archives (git-ignored)
