@@ -2,15 +2,22 @@
 
 XivBackup is a Windows desktop app for backing up your **FINAL FANTASY XIV** mod inventory, Penumbra state, Dalamud settings and latest JustBackup archive. It creates a verified ZIP without copying the mod files themselves.
 
+| Light mode | Dark mode |
+| --- | --- |
+| ![XivBackup light workspace](docs/images/workspace-light.png) | ![XivBackup dark workspace](docs/images/workspace-dark.png) |
+
 ## Get started
 
 ### Install XivBackup
 
-1. Open the [Releases page](https://github.com/ltwt226/XivBackup/releases) and download `XivBackup-Setup-win-x64.exe` from the latest release.
-2. Run the setup file. It installs for your Windows account and adds a Start menu shortcut. You can also choose a desktop shortcut.
-3. Open **XivBackup** from the Start menu and follow the steps below.
+1. Open the [Releases page](https://github.com/ltwt226/XivBackup/releases). Expand **Assets** on the latest release and download `XivBackup-Setup-win-x64.exe`.
+2. Double-click the downloaded setup file and follow the installer. It installs for your Windows account without requiring administrator access. You can choose a desktop shortcut during setup.
+3. Open **XivBackup** from the Start menu, or launch it on the final setup screen.
+4. Follow the steps under **Create a backup**.
 
-The installer includes the .NET runtime. No separate .NET installation is needed. It targets 64-bit Windows.
+The installer targets 64-bit Windows and includes the .NET runtime. You do not need to install .NET or build the app yourself. If no installer is listed yet, a release with the setup file has not been published.
+
+To update, download and run the newer setup file. To remove the app, use **Settings → Apps → Installed apps**. Your settings, logs and backups are kept.
 
 ### Create a backup
 
@@ -18,19 +25,15 @@ The installer includes the .NET runtime. No separate .NET installation is needed
 2. Choose what to include in **Backup contents**, then click **Create Backup**.
 3. When the run finishes, click **Open Output** to find the ZIP. Use **Open Log** for details or warnings.
 
-### If you already have a portable XivBackup.exe
+### Other ways to run XivBackup
+
+If you already have a portable `XivBackup.exe`
 
 1. Install the [.NET 10 Windows Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) if it is not already installed. Choose the **x64** version for the published x64 app.
 2. Put `XivBackup.exe` in a folder where you can write files, then double-click it.
 3. Follow the steps under **Create a backup**.
 
-### If you downloaded the source code
-
-Building from source is optional. See the [development guide](docs/development.md) for build and installer instructions.
-
-| Light mode | Dark mode |
-| --- | --- |
-| ![XivBackup light workspace](docs/images/workspace-light.png) | ![XivBackup dark workspace](docs/images/workspace-dark.png) |
+For source builds and instructions on producing the installer, see the [development guide](docs/development.md).
 
 ## Using the app
 
