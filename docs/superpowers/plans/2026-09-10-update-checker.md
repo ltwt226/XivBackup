@@ -33,10 +33,10 @@
 
 **Interfaces:** `UpdateChecker(HttpClient client)` and `Task<UpdateRelease?> CheckAsync(Version current, CancellationToken cancellationToken)`. `UpdateRelease` carries the version, release page URL and optional installer URL. A null result means the release is not newer. Invalid release data throws `InvalidDataException`.
 
-- [ ] Write and register tests using a fake HTTP handler for `v1.2.0` versus `1.1.0.0`, `1.2.0.0` and `1.2.0.1`, malformed tags or response data, a missing installer and an HTTP error. Assert the request identifies XivBackup with a User-Agent.
-- [ ] Run `dotnet run --project tests/XivBackup.Tests` and confirm the new tests fail before implementation.
-- [ ] Implement the latest-release request, User-Agent, JSON parsing and four-part version comparison. Normalize missing components to zero, parse stable `vX.Y.Z` tags as `X.Y.Z.0`, and select the exact installer filename.
-- [ ] Run the test runner and confirm all tests pass.
+- [x] Write and register tests using a fake HTTP handler for `v1.2.0` versus `1.1.0.0`, `1.2.0.0` and `1.2.0.1`, malformed tags or response data, a missing installer and an HTTP error. Assert the request identifies XivBackup with a User-Agent.
+- [x] Run `dotnet run --project tests/XivBackup.Tests` and confirm the new tests fail before implementation.
+- [x] Implement the latest-release request, User-Agent, JSON parsing and four-part version comparison. Normalize missing components to zero, parse stable `vX.Y.Z` tags as `X.Y.Z.0`, and select the exact installer filename.
+- [x] Run the test runner and confirm all tests pass.
 
 ### Task 2: Installer download
 

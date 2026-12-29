@@ -6,6 +6,10 @@ internal static class Program
     {
         var tests = new (string Name, Func<Task> Run)[]
         {
+            ("Newer releases respect version boundaries", UpdateCheckerTests.NewerReleaseAndVersionBoundaries),
+            ("Missing installer still offers release", UpdateCheckerTests.MissingInstallerStillOffersRelease),
+            ("Invalid release and HTTP failures are reported", UpdateCheckerTests.InvalidReleaseAndHttpFailureAreErrors),
+            ("Release request identifies the app", UpdateCheckerTests.RequestIdentifiesApp),
             ("Legacy config defaults to light", ConfigTests.LegacyConfigDefaultsToLight),
             ("Invalid theme defaults to light", ConfigTests.InvalidThemeDefaultsToLight),
             ("Round trip preserves theme and paths", ConfigTests.RoundTripPreservesThemeAndPaths),
