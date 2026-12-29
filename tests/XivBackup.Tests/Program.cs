@@ -9,6 +9,8 @@ internal static class Program
             ("Legacy config defaults to light", ConfigTests.LegacyConfigDefaultsToLight),
             ("Invalid theme defaults to light", ConfigTests.InvalidThemeDefaultsToLight),
             ("Round trip preserves theme and paths", ConfigTests.RoundTripPreservesThemeAndPaths),
+            ("Unicode folders and orphans", InventoryTests.UnicodeFoldersAndOrphans),
+            ("Invalid metadata remains listed", InventoryTests.InvalidMetadataIsAnEntryWarning),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
