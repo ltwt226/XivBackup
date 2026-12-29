@@ -48,11 +48,85 @@ $script:LastZipPath = ''
 # Build Form
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'XivBackup'
-$form.Size = New-Object System.Drawing.Size(760, 620)
-$form.MinimumSize = New-Object System.Drawing.Size(680, 560)
+$form.ClientSize = New-Object System.Drawing.Size(860, 760)
+$form.MinimumSize = New-Object System.Drawing.Size(820, 740)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Font
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$form.BackColor = [System.Drawing.Color]::FromArgb(242, 245, 248)
+
+$script:Ink = [System.Drawing.Color]::FromArgb(28, 43, 61)
+$script:Muted = [System.Drawing.Color]::FromArgb(78, 96, 114)
+$script:Accent = [System.Drawing.Color]::FromArgb(0, 111, 121)
+$script:Border = [System.Drawing.Color]::FromArgb(209, 219, 228)
+$script:HeadingFont = New-Object System.Drawing.Font('Segoe UI Semibold', 12)
+
+function New-SectionPanel {
+    param([int]$Y, [int]$Height, [string]$Title)
+    $panel = New-Object System.Windows.Forms.Panel
+    $panel.Location = New-Object System.Drawing.Point(24, $Y)
+    $panel.Size = New-Object System.Drawing.Size(812, $Height)
+    $panel.BackColor = [System.Drawing.Color]::White
+    $panel.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+    $panel.Add_Paint({
+        param($sender, $e)
+        $pen = New-Object System.Drawing.Pen($script:Border)
+        try { $e.Graphics.DrawRectangle($pen, 0, 0, ($sender.ClientSize.Width - 1), ($sender.ClientSize.Height - 1)) } finally { $pen.Dispose() }
+    })
+    $heading = New-Object System.Windows.Forms.Label
+    $heading.Text = $Title
+    $heading.Font = $script:HeadingFont
+    $heading.ForeColor = $script:Ink
+    $heading.Location = New-Object System.Drawing.Point(16, 10)
+    $heading.Size = New-Object System.Drawing.Size(360, 28)
+    $panel.Controls.Add($heading)
+    $form.Controls.Add($panel)
+    return $panel
+}
+
+$header = New-Object System.Windows.Forms.Panel
+$header.BackColor = $script:Ink
+$header.Location = New-Object System.Drawing.Point(0, 0)
+$header.Size = New-Object System.Drawing.Size(860, 96)
+$header.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$form.Controls.Add($header)
+$stripe = New-Object System.Windows.Forms.Panel
+$stripe.BackColor = [System.Drawing.Color]::FromArgb(44, 197, 190)
+$stripe.Location = New-Object System.Drawing.Point(0, 0)
+$stripe.Size = New-Object System.Drawing.Size(6, 96)
+$header.Controls.Add($stripe)
+$titleLabel = New-Object System.Windows.Forms.Label
+$titleLabel.Text = 'XivBackup'
+$titleLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 23)
+$titleLabel.ForeColor = [System.Drawing.Color]::White
+$titleLabel.Location = New-Object System.Drawing.Point(24, 10)
+$titleLabel.Size = New-Object System.Drawing.Size(400, 44)
+$header.Controls.Add($titleLabel)
+$subtitle = New-Object System.Windows.Forms.Label
+$subtitle.Text = 'Final Fantasy XIV backup workspace'
+$subtitle.ForeColor = [System.Drawing.Color]::FromArgb(185, 204, 218)
+$subtitle.Location = New-Object System.Drawing.Point(27, 55)
+$subtitle.Size = New-Object System.Drawing.Size(480, 24)
+$header.Controls.Add($subtitle)
+
+$pathsPanel = New-SectionPanel -Y 112 -Height 228 -Title 'Backup locations'
+
+function Set-BackupButtonStyle {
+    param([System.Windows.Forms.Button]$Button, [bool]$Primary = $false)
+    $Button.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+    $Button.Cursor = [System.Windows.Forms.Cursors]::Hand
+    if ($Primary) {
+        $Button.BackColor = $script:Accent
+        $Button.ForeColor = [System.Drawing.Color]::White
+        $Button.FlatAppearance.BorderSize = 0
+        $Button.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(0, 91, 100)
+    } else {
+        $Button.BackColor = [System.Drawing.Color]::White
+        $Button.ForeColor = $script:Ink
+        $Button.FlatAppearance.BorderColor = $script:Border
+        $Button.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(226, 238, 241)
+    }
+}
 
 function New-PathRow {
     param(
@@ -67,20 +141,23 @@ function New-PathRow {
     $lbl = New-Object System.Windows.Forms.Label
     $lbl.Text = $LabelText
     $lbl.Location = New-Object System.Drawing.Point(16, ($Y + 4))
-    $lbl.Size = New-Object System.Drawing.Size(150, 22)
+    $lbl.Size = New-Object System.Drawing.Size(156, 23)
+    $lbl.ForeColor = $script:Muted
     $Parent.Controls.Add($lbl)
 
     $tb = New-Object System.Windows.Forms.TextBox
     $tb.Text = $InitialValue
-    $tb.Location = New-Object System.Drawing.Point(172, $Y)
-    $tb.Size = New-Object System.Drawing.Size(470, 24)
+    $tb.Location = New-Object System.Drawing.Point(180, $Y)
+    $tb.Size = New-Object System.Drawing.Size(526, 26)
+    $tb.ForeColor = $script:Ink
     $tb.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
     $Parent.Controls.Add($tb)
 
     $btn = New-Object System.Windows.Forms.Button
-    $btn.Text = 'Browse...'
-    $btn.Location = New-Object System.Drawing.Point(650, ($Y - 1))
-    $btn.Size = New-Object System.Drawing.Size(78, 25)
+    $btn.Text = 'Browse'
+    $btn.Location = New-Object System.Drawing.Point(716, ($Y - 1))
+    $btn.Size = New-Object System.Drawing.Size(80, 27)
+    Set-BackupButtonStyle -Button $btn
     $btn.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
     $btn.Tag = @{ TextBox = $tb; Mode = $BrowseMode; Filter = $FileFilter }
     $btn.Add_Click({
@@ -108,34 +185,29 @@ function New-PathRow {
     return $tb
 }
 
-$tbMods = New-PathRow -Parent $form -Y 16 -LabelText 'Mods Folder:' -InitialValue ([string]$initialCfg.ModsDir)
-$tbXiv = New-PathRow -Parent $form -Y 48 -LabelText 'XIVLauncher Dir:' -InitialValue ([string]$initialCfg.XIVLauncherDir)
-$tbJbDir = New-PathRow -Parent $form -Y 80 -LabelText 'JustBackup Folder:' -InitialValue ([string]$initialCfg.JustBackupDir)
-$tbJbOverride = New-PathRow -Parent $form -Y 112 -LabelText 'Override Archive (once):' -InitialValue '' -BrowseMode 'File'
-$tbOut = New-PathRow -Parent $form -Y 144 -LabelText 'Output Folder:' -InitialValue ([string]$initialCfg.OutputDir)
+$tbMods = New-PathRow -Parent $pathsPanel -Y 46 -LabelText 'Mods folder' -InitialValue ([string]$initialCfg.ModsDir)
+$tbXiv = New-PathRow -Parent $pathsPanel -Y 80 -LabelText 'XIVLauncher folder' -InitialValue ([string]$initialCfg.XIVLauncherDir)
+$tbJbDir = New-PathRow -Parent $pathsPanel -Y 114 -LabelText 'JustBackup folder' -InitialValue ([string]$initialCfg.JustBackupDir)
+$tbJbOverride = New-PathRow -Parent $pathsPanel -Y 148 -LabelText 'Archive override (once)' -InitialValue '' -BrowseMode 'File'
+$tbOut = New-PathRow -Parent $pathsPanel -Y 182 -LabelText 'Output folder' -InitialValue ([string]$initialCfg.OutputDir)
 
 $tip = New-Object System.Windows.Forms.ToolTip
 $tip.SetToolTip($tbJbOverride, 'Optional one-off archive file override. Leave blank to auto-pick the newest archive from JustBackup Folder (not saved between runs).')
 
 # Options group
-$grp = New-Object System.Windows.Forms.GroupBox
-$grp.Text = 'Include in Backup'
-$grp.Location = New-Object System.Drawing.Point(16, 180)
-$grp.Size = New-Object System.Drawing.Size(712, 98)
-$grp.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
-$form.Controls.Add($grp)
+$grp = New-SectionPanel -Y 354 -Height 128 -Title 'Backup contents'
 
 $chkMods = New-Object System.Windows.Forms.CheckBox
 $chkMods.Text = 'Mod manifest (mods.md + mods.json)'
 $chkMods.Checked = [bool]$initialCfg.IncludeMods
-$chkMods.Location = New-Object System.Drawing.Point(16, 22)
+$chkMods.Location = New-Object System.Drawing.Point(16, 42)
 $chkMods.Size = New-Object System.Drawing.Size(300, 22)
 $grp.Controls.Add($chkMods)
 
 $chkPenumbra = New-Object System.Windows.Forms.CheckBox
 $chkPenumbra.Text = 'Penumbra state (collections & config)'
 $chkPenumbra.Checked = [bool]$initialCfg.IncludePenumbra
-$chkPenumbra.Location = New-Object System.Drawing.Point(16, 46)
+$chkPenumbra.Location = New-Object System.Drawing.Point(16, 68)
 $chkPenumbra.Size = New-Object System.Drawing.Size(300, 22)
 $grp.Controls.Add($chkPenumbra)
 
@@ -143,7 +215,7 @@ $chkOrphans = New-Object System.Windows.Forms.CheckBox
 $chkOrphans.Text = 'Orphaned Penumbra entries (uninstalled mods)'
 $chkOrphans.Checked = $(if ($initialCfg.ContainsKey('IncludeOrphans')) { [bool]$initialCfg.IncludeOrphans } else { $false })
 $chkOrphans.Enabled = $chkMods.Checked
-$chkOrphans.Location = New-Object System.Drawing.Point(16, 70)
+$chkOrphans.Location = New-Object System.Drawing.Point(32, 94)
 $chkOrphans.Size = New-Object System.Drawing.Size(320, 22)
 $grp.Controls.Add($chkOrphans)
 
@@ -154,41 +226,44 @@ $chkMods.Add_CheckedChanged({
 $chkJb = New-Object System.Windows.Forms.CheckBox
 $chkJb.Text = 'Latest JustBackup archive'
 $chkJb.Checked = [bool]$initialCfg.IncludeJustBackup
-$chkJb.Location = New-Object System.Drawing.Point(360, 22)
+$chkJb.Location = New-Object System.Drawing.Point(420, 42)
 $chkJb.Size = New-Object System.Drawing.Size(300, 22)
 $grp.Controls.Add($chkJb)
 
 $chkDalamud = New-Object System.Windows.Forms.CheckBox
 $chkDalamud.Text = 'Dalamud config (dalamudConfig.json)'
 $chkDalamud.Checked = [bool]$initialCfg.IncludeDalamud
-$chkDalamud.Location = New-Object System.Drawing.Point(360, 46)
+$chkDalamud.Location = New-Object System.Drawing.Point(420, 68)
 $chkDalamud.Size = New-Object System.Drawing.Size(300, 22)
 $grp.Controls.Add($chkDalamud)
 
 # Action buttons
 $btnRun = New-Object System.Windows.Forms.Button
 $btnRun.Text = 'Create Backup'
-$btnRun.Location = New-Object System.Drawing.Point(16, 290)
-$btnRun.Size = New-Object System.Drawing.Size(160, 34)
-$btnRun.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+$btnRun.Location = New-Object System.Drawing.Point(24, 498)
+$btnRun.Size = New-Object System.Drawing.Size(156, 38)
+$btnRun.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
+Set-BackupButtonStyle -Button $btnRun -Primary $true
 $form.Controls.Add($btnRun)
 
 $btnOpenOut = New-Object System.Windows.Forms.Button
 $btnOpenOut.Text = 'Open Output'
-$btnOpenOut.Location = New-Object System.Drawing.Point(188, 290)
-$btnOpenOut.Size = New-Object System.Drawing.Size(118, 34)
+$btnOpenOut.Location = New-Object System.Drawing.Point(192, 498)
+$btnOpenOut.Size = New-Object System.Drawing.Size(112, 38)
+Set-BackupButtonStyle -Button $btnOpenOut
 $form.Controls.Add($btnOpenOut)
 
 $btnOpenLog = New-Object System.Windows.Forms.Button
 $btnOpenLog.Text = 'Open Log'
-$btnOpenLog.Location = New-Object System.Drawing.Point(316, 290)
-$btnOpenLog.Size = New-Object System.Drawing.Size(108, 34)
+$btnOpenLog.Location = New-Object System.Drawing.Point(316, 498)
+$btnOpenLog.Size = New-Object System.Drawing.Size(100, 38)
+Set-BackupButtonStyle -Button $btnOpenLog
 $btnOpenLog.Enabled = $false
 $form.Controls.Add($btnOpenLog)
 
 $progress = New-Object System.Windows.Forms.ProgressBar
-$progress.Location = New-Object System.Drawing.Point(436, 296)
-$progress.Size = New-Object System.Drawing.Size(292, 22)
+$progress.Location = New-Object System.Drawing.Point(440, 510)
+$progress.Size = New-Object System.Drawing.Size(396, 14)
 $progress.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
 $progress.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $form.Controls.Add($progress)
@@ -196,23 +271,34 @@ $form.Controls.Add($progress)
 # Status banner
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = 'Ready.'
-$lblStatus.Location = New-Object System.Drawing.Point(16, 334)
-$lblStatus.Size = New-Object System.Drawing.Size(712, 46)
-$lblStatus.Padding = New-Object System.Windows.Forms.Padding(8, 6, 8, 6)
-$lblStatus.BackColor = [System.Drawing.Color]::FromArgb(240, 240, 240)
-$lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(40, 40, 40)
+$lblStatus.Location = New-Object System.Drawing.Point(24, 550)
+$lblStatus.Size = New-Object System.Drawing.Size(812, 38)
+$lblStatus.Padding = New-Object System.Windows.Forms.Padding(12, 0, 12, 0)
+$lblStatus.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$lblStatus.BackColor = [System.Drawing.Color]::FromArgb(225, 233, 239)
+$lblStatus.ForeColor = $script:Ink
 $lblStatus.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $form.Controls.Add($lblStatus)
 
 # Live log textbox
+$logHeading = New-Object System.Windows.Forms.Label
+$logHeading.Text = 'Activity log'
+$logHeading.Font = $script:HeadingFont
+$logHeading.ForeColor = $script:Ink
+$logHeading.Location = New-Object System.Drawing.Point(24, 598)
+$logHeading.Size = New-Object System.Drawing.Size(220, 28)
+$form.Controls.Add($logHeading)
+
 $tbLog = New-Object System.Windows.Forms.TextBox
 $tbLog.Multiline = $true
 $tbLog.ReadOnly = $true
 $tbLog.ScrollBars = [System.Windows.Forms.ScrollBars]::Vertical
-$tbLog.Location = New-Object System.Drawing.Point(16, 388)
-$tbLog.Size = New-Object System.Drawing.Size(712, 178)
+$tbLog.Location = New-Object System.Drawing.Point(24, 632)
+$tbLog.Size = New-Object System.Drawing.Size(812, 104)
 $tbLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
-$tbLog.BackColor = [System.Drawing.Color]::White
+$tbLog.BackColor = $script:Ink
+$tbLog.ForeColor = [System.Drawing.Color]::FromArgb(220, 232, 241)
+$tbLog.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 $tbLog.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $form.Controls.Add($tbLog)
 
@@ -237,8 +323,8 @@ function Set-StatusBanner {
             $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(20, 83, 128)
         }
         default {
-            $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(240, 240, 240)
-            $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(40, 40, 40)
+            $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(225, 233, 239)
+            $lblStatus.ForeColor = $script:Ink
         }
     }
 }

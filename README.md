@@ -25,7 +25,7 @@ Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extr
 
 ## How to Run
 
-1. Double-click **`Run-Backup.bat`**.
+1. Double-click **`Run-Backup.vbs`** for the windowless launch. It opens the XivBackup window without a visible console.
 2. Review or edit the pre-filled paths:
    - **Mods Folder** (default: `C:\FFXIV Mods`)
    - **XIVLauncher Dir** (default: `%APPDATA%\XIVLauncher`)
@@ -35,7 +35,7 @@ Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extr
 3. Choose which components to include (such as whether to include **Orphaned Penumbra entries**, which is off by default) and click **Create Backup**.
 4. When finished, click **Open Output** to grab the `.zip` (for uploading to your cloud drive) or **Open Log** to inspect the run details.
 
-> **Single-instance guard:** Launching `Run-Backup.bat` while XivBackup is already open displays a notice instead of starting a second window.
+> **Single-instance guard:** Launching XivBackup while it is already open displays a notice instead of starting a second window. The optional `Run-Backup.bat` launcher remains available for console-based troubleshooting.
 
 > **Tip:** You *can* run XivBackup while FFXIV / XIVLauncher are open — it will log a warning and continue. Closing the game first just guarantees the latest config changes are flushed to disk and not locked mid-write.
 
@@ -80,7 +80,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Backup-Core.Test
 
 ```text
 XivBackup/
-├── Run-Backup.bat           # Double-click launcher (-STA, ExecutionPolicy Bypass)
+├── Run-Backup.vbs           # Windowless double-click launcher (Windows Script Host)
+├── Run-Backup.bat           # Optional console launcher for troubleshooting
 ├── XivBackup-UI.ps1         # WinForms GUI (runs backup in a background runspace)
 ├── Backup-Core.ps1          # Core backup engine (no UI dependency)
 ├── tests/
