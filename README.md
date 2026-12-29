@@ -1,0 +1,89 @@
+# XivBackup
+
+A lightweight, zero-dependency Windows backup tool for **FINAL FANTASY XIV** that packages your mod inventory, Penumbra state, Dalamud config, and latest JustBackup archive into a single verified `.zip` ready for cloud upload — without uploading tens of gigabytes of mod asset files.
+
+Built with **Windows PowerShell 5.1** and **WinForms** (no Python, Node, or extra runtimes required).
+
+## What It Does
+
+- **Mod Manifest (`mods.md` + `mods.json`)**  
+  Scans your Penumbra mod folder (1 level deep) and extracts each mod's real name, exact folder name, author, version, description, and website/source link from `meta.json`.
+  - Handles folder names with brackets (`[`, `]`), Unicode symbols, and FFXIV Private Use Area glyphs cleanly without wildcard errors or mojibake.
+- **Penumbra State (`penumbra/`)**  
+  Copies `Penumbra.json` and the `pluginConfigs\Penumbra\` folder, and cross-references your collection JSONs to annotate each mod with explicit per-collection status (e.g., `Default (On, Prio 10); Alt (Off, Prio 0)`). Uninstalled mods still referenced in Penumbra collections are listed separately under **Orphaned Penumbra Entries**.
+- **Dalamud Config (`dalamud/`)**  
+  Saves a copy of `dalamudConfig.json` directly from `%APPDATA%\XIVLauncher`.
+- **JustBackup Archive (`justbackup/`)**  
+  Auto-detects and bundles the newest `.7z`/`.zip` archive from `%LOCALAPPDATA%\JustBackup` (and checks `pluginConfigs\JustBackup.json` for custom paths). Warns if the latest archive is older than 14 days.
+- **Restore Guide & Report**  
+  Includes `RESTORE.md` and `manifest/backup-report.txt` with counts, duration, warnings, errors, and the bundled JustBackup archive's size, date, and SHA-256 hash.
+
+## Requirements
+
+- Windows 10 or 11 (uses built-in PowerShell 5.1 and .NET Framework 4.x WinForms).
+- *(Optional)* [JustBackup](https://github.com/NightmareXIV/JustBackup) for backing up FFXIV game settings and plugin configurations.
+
+## How to Run
+
+1. Double-click **`Run-Backup.bat`**.
+2. Review or edit the pre-filled paths:
+   - **Mods Folder** (default: `C:\FFXIV Mods`)
+   - **XIVLauncher Dir** (default: `%APPDATA%\XIVLauncher`)
+   - **JustBackup Folder** (default: `%LOCALAPPDATA%\JustBackup` — remembers the *folder*, not a pinned file, so it always grabs the newest archive)
+   - **Override Archive (once)** — optional one-off archive picker (not saved between runs)
+   - **Output Folder** (default: `.\out`)
+3. Choose which components to include and click **Create Backup**.
+4. When finished, click **Open Output** to grab the `.zip` (for uploading to your cloud drive) or **Open Log** to inspect the run details.
+
+> **Tip:** You *can* run XivBackup while FFXIV / XIVLauncher are open — it will log a warning and continue. Closing the game first just guarantees the latest config changes are flushed to disk and not locked mid-write.
+
+### Status Outcomes
+
+- **Green (`Success`)** — All selected components backed up and verified with no warnings.
+- **Amber (`Completed with warnings`)** — Verified backup created, with one or more non-fatal warnings (e.g., game running, a malformed `meta.json`, or a stale JustBackup archive). Click **Open Log** for details.
+- **Red (`Failed`)** — Fatal error (e.g., unwritable output folder, insufficient disk space, no usable payload files). No partial or corrupt `.zip` is left behind.
+
+## What's Inside Each Backup `.zip`
+
+```text
+FFXIV-Backup-YYYY-MM-DD_HHmmss.zip
+├── manifest/
+│   ├── mods.md              # Human-readable mod table + orphaned Penumbra entries
+│   ├── mods.json            # Structured inventory (schemaVersion 1)
+│   └── backup-report.txt    # Counts, duration, warnings, errors, JustBackup SHA-256
+├── penumbra/
+│   ├── Penumbra.json        # Raw Penumbra plugin config
+│   └── Penumbra/            # Raw Penumbra collections & state files
+├── dalamud/
+│   └── dalamudConfig.json   # Raw Dalamud configuration
+├── justbackup/
+│   └── <latest-archive>     # Latest JustBackup archive (stored without re-compression)
+└── RESTORE.md               # Step-by-step restore instructions
+```
+
+## Failure Handling & Safety
+
+- **Fault isolation:** One missing/malformed `meta.json` or locked config file logs a warning with the exact path and continues instead of aborting the whole backup.
+- **Atomic & verified archives:** Builds to `<output>\<name>.zip.tmp` in the same folder as `out\`, stream-reads every entry back to verify integrity, and only then renames to `.zip`. Cleanup runs in `finally` so canceling mid-run doesn't leave orphaned `.zip.tmp` files.
+- **Large JSON & Unicode safe:** Uses `JavaScriptSerializer` with raised `MaxJsonLength` (avoids PowerShell 5.1's 2 MB `ConvertFrom-Json` limit), BOM-free UTF-8 outputs, explicit UTF-8 zip entry names, and `-LiteralPath` / .NET I/O everywhere.
+- **CLI exit codes:** When calling `Invoke-XivBackup` directly from PowerShell (`Backup-Core.ps1`), it returns `ExitCode`: `0` (success), `1` (completed with warnings), or `2` (failed).
+
+## Running the Tests
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Backup-Core.Tests.ps1
+```
+
+## Project Layout
+
+```text
+XivBackup/
+├── Run-Backup.bat           # Double-click launcher (-STA, ExecutionPolicy Bypass)
+├── XivBackup-UI.ps1         # WinForms GUI (runs backup in a background runspace)
+├── Backup-Core.ps1          # Core backup engine (no UI dependency)
+├── tests/
+│   └── Backup-Core.Tests.ps1
+├── config.json              # Created automatically on first run (git-ignored)
+├── logs/                    # Timestamped run logs (git-ignored)
+└── out/                     # Generated backup archives (git-ignored)
+```
