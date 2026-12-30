@@ -44,7 +44,10 @@ internal sealed partial class MainForm : Form
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;
     int zoomPercent;
+    RoundedSurface? activityPanel;
     UiMotionHandle? layoutMotion;
+    UiMotionHandle? viewMotion;
+    UiMotionOverlay? viewOverlay;
     bool noticeTargetVisible;
     CancellationTokenSource? cancellation;
     Task<BackupResult>? active;
@@ -53,6 +56,8 @@ internal sealed partial class MainForm : Form
     internal int ZoomPercent => zoomPercent;
     internal double ZoomFactor => zoomPercent / 100.0;
     internal bool IsAnimatingLayout => layoutMotion is { Done: false };
+    internal bool IsAnimatingViewTransition => viewMotion is { Done: false };
+    internal bool HasViewOverlay => viewOverlay is not null;
 
     public MainForm(BackupConfig config, BackupService service, string dataDir, UpdateChecker? checker = null,
         Version? currentVersion = null, Func<string, bool>? launchInstaller = null, Func<bool?>? isWindowsDark = null,
@@ -240,7 +245,7 @@ internal sealed partial class MainForm : Form
         run.Margin = new(8, 6, 0, 6); run.TabIndex = 1;
         actions.Controls.Add(run, 2, 0);
 
-        var activityPanel = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, TabIndex = 4 };
+        activityPanel = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, TabIndex = 4 };
         rootLayout.Controls.Add(activityPanel, 0, 4);
         activityLayout = Grid(1, 2); activityLayout.Tag = "surface"; activityLayout.Dock = DockStyle.Fill; activityLayout.Margin = Padding.Empty; activityLayout.TabIndex = 0;
         activityLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -416,7 +421,7 @@ internal sealed partial class MainForm : Form
         UpdateActivityHint();
         if (!changed)
         {
-            UpdateResponsiveLayout();
+            if (viewMotion is null) UpdateResponsiveLayout();
             return;
         }
         if (expanded && activityBody is not null) activityBody.Visible = true;
@@ -496,6 +501,7 @@ internal sealed partial class MainForm : Form
     {
         if (rootLayout is null || shellLayout is null) return;
         CancelLayoutAnimation();
+        CancelViewTransition();
         UpdateContentColumnWidth();
         var heights = TargetHeights(noticeTargetVisible);
         rootLayout.RowStyles[1].Height = noticeTargetVisible ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0;
@@ -555,7 +561,12 @@ internal sealed partial class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { historySlot.Dispose(); zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); appIcon.Dispose(); }
+        if (disposing)
+        {
+            CancelLayoutAnimation();
+            CancelViewTransition();
+            historySlot.Dispose(); zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); appIcon.Dispose();
+        }
         base.Dispose(disposing);
     }
 

@@ -193,6 +193,8 @@ internal static class Program
             ("View zoom menu hover snaps and clears", MotionTests.ViewZoomMenuHoverSnapsAndClears),
             ("Update notice snaps without motion", MotionTests.UpdateNoticeSnapsWithoutMotion),
             ("Activity toggle snaps without motion", MotionTests.ActivityToggleSnapsWithoutMotion),
+            ("Overlay crossfades and slides", MotionTests.OverlayCrossfadesAndSlides),
+            ("View switch snaps without motion and cleans overlay", MotionTests.ViewSwitchSnapsWithoutMotionAndCleansOverlay),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

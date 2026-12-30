@@ -297,6 +297,118 @@ internal static class MotionTests
         return Task.CompletedTask;
     }
 
+    static Bitmap RenderOverlay(UiMotionOverlay overlay)
+    {
+        var bitmap = new Bitmap(overlay.Width, overlay.Height);
+        using var graphics = Graphics.FromImage(bitmap);
+        var args = new PaintEventArgs(graphics, new Rectangle(Point.Empty, overlay.Size));
+        typeof(UiMotionOverlay).GetMethod("OnPaint", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(overlay, [args]);
+        return bitmap;
+    }
+
+    static Bitmap SolidBitmap(Color color, int width = 100, int height = 80)
+    {
+        var bitmap = new Bitmap(width, height);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(color);
+        return bitmap;
+    }
+
+    public static Task OverlayCrossfadesAndSlides()
+    {
+        var oldFrame = SolidBitmap(Color.Red);
+        var newFrame = SolidBitmap(Color.Blue);
+        using var overlay = new UiMotionOverlay(oldFrame, newFrame, Color.White, 0, 0);
+        overlay.Size = new Size(100, 80);
+        overlay.Progress = 0;
+        using (var first = RenderOverlay(overlay))
+        {
+            var pixel = first.GetPixel(50, 40);
+            Assert.True(pixel.R > 200 && pixel.B < 50);
+        }
+        overlay.Progress = 0.5;
+        using (var middle = RenderOverlay(overlay))
+        {
+            var pixel = middle.GetPixel(50, 40);
+            Assert.True(pixel.R > 100 && pixel.R < 160 && pixel.B > 100 && pixel.B < 160);
+        }
+        overlay.Progress = 1;
+        using (var last = RenderOverlay(overlay))
+        {
+            var pixel = last.GetPixel(50, 40);
+            Assert.True(pixel.B > 200 && pixel.R < 50);
+        }
+
+        var oldSlide = SolidBitmap(Color.Red);
+        var newSlide = SolidBitmap(Color.Blue);
+        using var slid = new UiMotionOverlay(oldSlide, newSlide, Color.White, 1, 8);
+        slid.Size = new Size(100, 80);
+        slid.Progress = 0;
+        using (var first = RenderOverlay(slid))
+        {
+            var leading = first.GetPixel(2, 40);
+            var center = first.GetPixel(50, 40);
+            Assert.True(leading.B > 200 && leading.R < 50);
+            Assert.True(center.R > 200 && center.B < 50);
+        }
+        slid.Progress = 1;
+        using (var last = RenderOverlay(slid))
+        {
+            var center = last.GetPixel(50, 40);
+            Assert.True(center.B > 200 && center.R < 50);
+        }
+
+        var args = new object[] { new Message { HWnd = IntPtr.Zero, Msg = 0x0084 } };
+        typeof(UiMotionOverlay).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(slid, args);
+        Assert.Equal((IntPtr)(-1), ((Message)args[0]).Result);
+        return Task.CompletedTask;
+    }
+
+    public static Task ViewSwitchSnapsWithoutMotionAndCleansOverlay()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            using var temp = new TempDirectory();
+            using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+                null, new Version(1, 0, 0, 0), _ => true, () => false);
+            form.ClientSize = new Size(1080, 760);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+            var scale = UiLayout.ScaleFactor(form.DeviceDpi, form.ZoomPercent);
+            int header = (int)Math.Round(UiLayout.ActivityHeaderHeight * scale);
+
+            UiMotion.AnimationsEnabledOverride = false;
+            form.ShowRecentBackups();
+            Assert.True(form.RecentBackupsMode);
+            Assert.True(!form.IsAnimatingViewTransition);
+            Assert.True(!form.HasViewOverlay);
+            var history = UiLayout.CalculateHistoryHeights(form.ClientSize.Height, false, true, scale);
+            Assert.Equal(history.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header + history.LogBodyHeight, (int)root.RowStyles[4].Height);
+
+            form.ShowActivityLog();
+            Assert.True(!form.RecentBackupsMode);
+            Assert.True(!form.IsAnimatingViewTransition);
+            Assert.True(!form.HasViewOverlay);
+            var normal = UiLayout.CalculateHeights(form.ClientSize.Height, false, true, scale);
+            Assert.Equal(normal.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header + normal.LogBodyHeight, (int)root.RowStyles[4].Height);
+
+            UiMotion.AnimationsEnabledOverride = true;
+            form.ShowRecentBackups();
+            Assert.True(form.RecentBackupsMode);
+            Assert.True(!form.IsAnimatingViewTransition);
+            Assert.True(!form.HasViewOverlay);
+            form.ShowActivityLog();
+            Assert.True(!form.RecentBackupsMode);
+            Assert.True(!form.IsAnimatingViewTransition);
+            Assert.True(!form.HasViewOverlay);
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
     static bool PumpUntil(Func<bool> condition, int timeoutMs)
     {
         long deadline = Environment.TickCount64 + timeoutMs;

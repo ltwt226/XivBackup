@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -158,9 +159,20 @@ internal sealed partial class MainForm
         historySlot.Cancel();
         ResetVerificationStatusIfNeeded();
         historyBusy = false;
+        bool animate = !recentBackupsMode && UiMotion.ShouldAnimate(this) && activityBody is not null && activityBody.Visible;
+        Bitmap? oldFrame = animate ? UiMotion.Capture(activityBody!) : null;
         recentBackupsMode = true;
-        SetActivityExpanded(true);
-        UpdateLowerPanelPresentation();
+        if (oldFrame is not null)
+        {
+            activityExpanded = true;
+            UpdateLowerPanelPresentation(updateLayout: false);
+            BeginLowerPanelTransition(oldFrame, -1);
+        }
+        else
+        {
+            UpdateLowerPanelPresentation(updateLayout: false);
+            SetActivityExpanded(true);
+        }
         if (IsHandleCreated) _ = RefreshHistoryAsync();
     }
 
@@ -169,11 +181,15 @@ internal sealed partial class MainForm
         historySlot.Cancel();
         ResetVerificationStatusIfNeeded();
         historyBusy = false;
+        bool animate = recentBackupsMode && UiMotion.ShouldAnimate(this) && activityBody is not null && activityBody.Visible;
+        Bitmap? oldFrame = animate ? UiMotion.Capture(activityBody!) : null;
         recentBackupsMode = false;
-        UpdateLowerPanelPresentation();
+        UpdateLowerPanelPresentation(updateLayout: false);
+        if (oldFrame is not null) BeginLowerPanelTransition(oldFrame, 1);
+        else UpdateResponsiveLayout();
     }
 
-    void UpdateLowerPanelPresentation()
+    void UpdateLowerPanelPresentation(bool updateLayout = true)
     {
         activityHeading.Text = recentBackupsMode ? "Recent backups" : "Activity log";
         openLog.Visible = !recentBackupsMode;
@@ -193,7 +209,101 @@ internal sealed partial class MainForm
         UpdateTogglePresentation();
         UpdateActivityHint();
         UpdateHistoryActions();
-        UpdateResponsiveLayout();
+        if (updateLayout) UpdateResponsiveLayout();
+    }
+
+    void BeginLowerPanelTransition(Bitmap oldFrame, int direction)
+    {
+        if (rootLayout is null || activityBody is null || activityPanel is null)
+        {
+            oldFrame.Dispose();
+            UpdateResponsiveLayout();
+            return;
+        }
+        CancelLayoutAnimation();
+        CancelViewTransition();
+        UpdateContentColumnWidth();
+        int startW = (int)rootLayout.RowStyles[2].Height;
+        int startA = (int)rootLayout.RowStyles[4].Height;
+        var target = TargetHeights(noticeTargetVisible);
+        int targetW = target.WorkspaceRowHeight;
+        int targetA = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + target.LogBodyHeight;
+
+        ApplyLayoutHeights(target);
+        rootLayout.PerformLayout();
+        activityPanel.PerformLayout();
+        activityLayout.PerformLayout();
+        activityBody.PerformLayout();
+        var newFrame = UiMotion.Capture(activityBody);
+        rootLayout.RowStyles[2].Height = startW;
+        rootLayout.RowStyles[4].Height = startA;
+        rootLayout.PerformLayout();
+        activityPanel.PerformLayout();
+        activityLayout.PerformLayout();
+        UpdateActivityRegion();
+        if (newFrame is null)
+        {
+            oldFrame.Dispose();
+            ApplyLayoutHeights(target);
+            activityBody.Visible = activityExpanded;
+            UpdateActivityRegion();
+            return;
+        }
+
+        var overlay = new UiMotionOverlay(oldFrame, newFrame, palette["Surface"], direction,
+            UiDrawing.Scale(this, UiMotion.SlideDistance));
+        viewOverlay = overlay;
+        activityPanel.Controls.Add(overlay);
+        SyncViewOverlay();
+        overlay.BringToFront();
+
+        double fromW = startW, fromA = startA, toW = targetW, toA = targetA;
+        var handle = UiMotion.Animate(this, 0, 1, UiMotion.BaseMs, UiMotion.Emphasized, t =>
+        {
+            if (rootLayout is null) return;
+            rootLayout.RowStyles[2].Height = (int)Math.Round(fromW + (toW - fromW) * t);
+            rootLayout.RowStyles[4].Height = (int)Math.Round(fromA + (toA - fromA) * t);
+            UpdateActivityRegion();
+            SyncViewOverlay();
+            overlay.Progress = t;
+        }, () =>
+        {
+            if (!ReferenceEquals(viewOverlay, overlay)) return;
+            viewMotion = null;
+            if (rootLayout is not null)
+            {
+                rootLayout.RowStyles[2].Height = (int)toW;
+                rootLayout.RowStyles[4].Height = (int)toA;
+            }
+            if (activityBody is not null) activityBody.Visible = activityExpanded;
+            UpdateActivityRegion();
+            RemoveViewOverlay();
+        });
+        viewMotion = handle.Done ? null : handle;
+        if (handle.Done) RemoveViewOverlay();
+    }
+
+    void SyncViewOverlay()
+    {
+        if (viewOverlay is null || activityBody is null) return;
+        var location = new Point(activityLayout.Left + activityBody.Left, activityLayout.Top + activityBody.Top);
+        viewOverlay.Bounds = new Rectangle(location, activityBody.Size);
+    }
+
+    void RemoveViewOverlay()
+    {
+        if (viewOverlay is null) return;
+        var overlay = viewOverlay;
+        viewOverlay = null;
+        if (overlay.Parent is not null) overlay.Parent.Controls.Remove(overlay);
+        overlay.Dispose();
+    }
+
+    void CancelViewTransition()
+    {
+        viewMotion?.Cancel();
+        viewMotion = null;
+        RemoveViewOverlay();
     }
 
     void UpdateTogglePresentation()
