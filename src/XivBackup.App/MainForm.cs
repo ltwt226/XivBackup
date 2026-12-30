@@ -44,12 +44,15 @@ internal sealed partial class MainForm : Form
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;
     int zoomPercent;
+    UiMotionHandle? layoutMotion;
+    bool noticeTargetVisible;
     CancellationTokenSource? cancellation;
     Task<BackupResult>? active;
     bool closing, allowClose, activityExpanded;
 
     internal int ZoomPercent => zoomPercent;
     internal double ZoomFactor => zoomPercent / 100.0;
+    internal bool IsAnimatingLayout => layoutMotion is { Done: false };
 
     public MainForm(BackupConfig config, BackupService service, string dataDir, UpdateChecker? checker = null,
         Version? currentVersion = null, Func<string, bool>? launchInstaller = null, Func<bool?>? isWindowsDark = null,
@@ -407,10 +410,17 @@ internal sealed partial class MainForm : Form
 
     void SetActivityExpanded(bool expanded)
     {
+        bool changed = activityExpanded != expanded;
         activityExpanded = expanded;
         UpdateTogglePresentation();
         UpdateActivityHint();
-        UpdateResponsiveLayout();
+        if (!changed)
+        {
+            UpdateResponsiveLayout();
+            return;
+        }
+        if (expanded && activityBody is not null) activityBody.Visible = true;
+        AnimateLayoutTo(noticeTargetVisible, noticeTargetVisible ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0);
     }
 
     void UpdateActivityHint()
@@ -454,19 +464,86 @@ internal sealed partial class MainForm : Form
         old?.Dispose();
     }
 
+    LayoutHeights TargetHeights(bool noticeVisible)
+    {
+        double scale = UiLayout.ScaleFactor(DeviceDpi, ZoomPercent);
+        return recentBackupsMode
+            ? UiLayout.CalculateHistoryHeights(ClientSize.Height, noticeVisible, activityExpanded, scale)
+            : UiLayout.CalculateHeights(ClientSize.Height, noticeVisible, activityExpanded, scale);
+    }
+
+    void UpdateContentColumnWidth()
+    {
+        if (shellLayout is null) return;
+        int availableWidth = Math.Max(0, ClientSize.Width - shellLayout.Padding.Horizontal);
+        shellLayout.ColumnStyles[1].Width = Math.Min(availableWidth, UiDrawing.Scale(this, UiLayout.MaxContentWidth));
+    }
+
+    void ApplyLayoutHeights(LayoutHeights heights)
+    {
+        if (rootLayout is null) return;
+        rootLayout.RowStyles[2].Height = heights.WorkspaceRowHeight;
+        rootLayout.RowStyles[4].Height = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + heights.LogBodyHeight;
+    }
+
+    void CancelLayoutAnimation()
+    {
+        layoutMotion?.Cancel();
+        layoutMotion = null;
+    }
+
     void UpdateResponsiveLayout()
     {
         if (rootLayout is null || shellLayout is null) return;
-        int availableWidth = Math.Max(0, ClientSize.Width - shellLayout.Padding.Horizontal);
-        shellLayout.ColumnStyles[1].Width = Math.Min(availableWidth, UiDrawing.Scale(this, UiLayout.MaxContentWidth));
-        bool notice = updateRoot is not null && updateRoot.RowStyles[1].Height > 0;
-        double scale = UiLayout.ScaleFactor(DeviceDpi, ZoomPercent);
-        var heights = recentBackupsMode
-            ? UiLayout.CalculateHistoryHeights(ClientSize.Height, notice, activityExpanded, scale)
-            : UiLayout.CalculateHeights(ClientSize.Height, notice, activityExpanded, scale);
-        rootLayout.RowStyles[2].Height = heights.WorkspaceRowHeight;
-        rootLayout.RowStyles[4].Height = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + heights.LogBodyHeight;
+        CancelLayoutAnimation();
+        UpdateContentColumnWidth();
+        var heights = TargetHeights(noticeTargetVisible);
+        rootLayout.RowStyles[1].Height = noticeTargetVisible ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0;
+        if (updateSurface is not null) updateSurface.Visible = noticeTargetVisible;
+        ApplyLayoutHeights(heights);
+        if (activityBody is not null) activityBody.Visible = activityExpanded;
         UpdateActivityRegion();
+    }
+
+    void AnimateLayoutTo(bool noticeVisible, int noticeHeight, Action? onCompleted = null,
+        int durationMs = UiMotion.BaseMs, Func<double, double>? easing = null)
+    {
+        if (rootLayout is null || shellLayout is null) { onCompleted?.Invoke(); return; }
+        CancelLayoutAnimation();
+        UpdateContentColumnWidth();
+        int startW = (int)rootLayout.RowStyles[2].Height;
+        int startA = (int)rootLayout.RowStyles[4].Height;
+        int startN = (int)rootLayout.RowStyles[1].Height;
+        var target = TargetHeights(noticeVisible);
+        int targetW = target.WorkspaceRowHeight;
+        int targetA = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + target.LogBodyHeight;
+        if (!UiMotion.ShouldAnimate(this) || (startW == targetW && startA == targetA && startN == noticeHeight))
+        {
+            rootLayout.RowStyles[1].Height = noticeHeight;
+            ApplyLayoutHeights(target);
+            if (activityBody is not null) activityBody.Visible = activityExpanded;
+            UpdateActivityRegion();
+            onCompleted?.Invoke();
+            return;
+        }
+        var handle = UiMotion.Animate(this, 0, 1, durationMs, easing ?? UiMotion.Emphasized, t =>
+        {
+            if (rootLayout is null) return;
+            rootLayout.RowStyles[1].Height = (int)Math.Round(startN + (noticeHeight - startN) * t);
+            rootLayout.RowStyles[2].Height = (int)Math.Round(startW + (targetW - startW) * t);
+            rootLayout.RowStyles[4].Height = (int)Math.Round(startA + (targetA - startA) * t);
+            UpdateActivityRegion();
+        }, () =>
+        {
+            layoutMotion = null;
+            if (rootLayout is null) { onCompleted?.Invoke(); return; }
+            rootLayout.RowStyles[1].Height = noticeHeight;
+            ApplyLayoutHeights(target);
+            if (activityBody is not null) activityBody.Visible = activityExpanded;
+            UpdateActivityRegion();
+            onCompleted?.Invoke();
+        });
+        layoutMotion = handle.Done ? null : handle;
     }
 
     static Icon LoadAppIcon()

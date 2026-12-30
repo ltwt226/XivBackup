@@ -198,7 +198,6 @@ internal sealed partial class MainForm
 
     void UpdateTogglePresentation()
     {
-        if (activityBody is not null) activityBody.Visible = activityExpanded;
         activityHint.Visible = recentBackupsMode || !activityExpanded;
         activityToggle.Text = activityExpanded ? "Hide" : "Show";
         activityToggle.AccessibleName = recentBackupsMode

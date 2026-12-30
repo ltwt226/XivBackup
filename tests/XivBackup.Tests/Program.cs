@@ -191,6 +191,8 @@ internal static class Program
             ("Theme button transitions snap and flash", MotionTests.ThemeButtonTransitionsSnapAndFlash),
             ("Option checkbox transitions snap", MotionTests.OptionCheckBoxTransitionsSnap),
             ("View zoom menu hover snaps and clears", MotionTests.ViewZoomMenuHoverSnapsAndClears),
+            ("Update notice snaps without motion", MotionTests.UpdateNoticeSnapsWithoutMotion),
+            ("Activity toggle snaps without motion", MotionTests.ActivityToggleSnapsWithoutMotion),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

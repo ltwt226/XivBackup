@@ -113,9 +113,8 @@ internal sealed partial class MainForm
     {
         if (updateRoot is null) return;
         bool show = availableUpdate is not null;
-        if (updateSurface is not null) updateSurface.Visible = show;
-        updateRoot.RowStyles[1].Height = show ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0;
-        UpdateResponsiveLayout();
+        bool wasVisible = noticeTargetVisible;
+        noticeTargetVisible = show;
         if (availableUpdate is { } release)
         {
             updateMessage.Text = $"XivBackup {release.Version.ToString(3)} is available.";
@@ -124,6 +123,24 @@ internal sealed partial class MainForm
         updateProgress.Visible = false;
         updateProgress.SetState(false);
         updateBanner.RowStyles[1].Height = 0;
+        if (updateSurface is null)
+        {
+            AnimateLayoutTo(show, show ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0);
+            return;
+        }
+        if (show)
+        {
+            updateSurface.Visible = true;
+            AnimateLayoutTo(true, UiDrawing.Scale(this, UiLayout.NoticeRowHeight), () => updateSurface.Visible = true);
+        }
+        else if (!wasVisible && !updateSurface.Visible && (int)updateRoot.RowStyles[1].Height == 0)
+        {
+            UpdateResponsiveLayout();
+        }
+        else
+        {
+            AnimateLayoutTo(false, 0, () => updateSurface.Visible = false, UiMotion.ExitMs, UiMotion.Exit);
+        }
     }
 
     void RefreshUpdateActions()

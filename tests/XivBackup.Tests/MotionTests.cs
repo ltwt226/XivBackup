@@ -1,6 +1,8 @@
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 using XivBackup.App;
+using XivBackup.Core;
 
 namespace XivBackup.Tests;
 
@@ -207,6 +209,89 @@ internal static class MotionTests
             Assert.True(Near(menu.HoverAmount(item), 1));
             menu.AnimateHover(item, 0);
             Assert.True(Near(menu.HoverAmount(item), 0));
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    static bool OwnVisible(Control control)
+    {
+        var stateType = typeof(Control).GetNestedType("States", BindingFlags.NonPublic)!;
+        var getState = typeof(Control).GetMethod("GetState", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return (bool)getState.Invoke(control, [Enum.Parse(stateType, "Visible")])!;
+    }
+
+    public static Task UpdateNoticeSnapsWithoutMotion()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = false;
+            using var temp = new TempDirectory();
+            using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+                null, new Version(1, 0, 0, 0), _ => true, () => false);
+            form.ClientSize = new Size(1080, 760);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+            var surface = (RoundedSurface)typeof(MainForm).GetField("updateSurface", flags)!.GetValue(form)!;
+            var scale = UiLayout.ScaleFactor(form.DeviceDpi, form.ZoomPercent);
+            int header = (int)Math.Round(UiLayout.ActivityHeaderHeight * scale);
+            int notice = (int)Math.Round(UiLayout.NoticeRowHeight * scale);
+            var showNotice = typeof(MainForm).GetMethod("ShowUpdateNotice", flags)!;
+
+            typeof(MainForm).GetField("availableUpdate", flags)!
+                .SetValue(form, new UpdateRelease(new Version(1, 2, 0), new Uri("https://example.com/releases/1.2.0"), null));
+            showNotice.Invoke(form, null);
+            Assert.True(OwnVisible(surface));
+            Assert.Equal(notice, (int)root.RowStyles[1].Height);
+            var shown = UiLayout.CalculateHeights(form.ClientSize.Height, true, false, scale);
+            Assert.Equal(shown.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header, (int)root.RowStyles[4].Height);
+            Assert.True(!form.IsAnimatingLayout);
+
+            typeof(MainForm).GetField("availableUpdate", flags)!.SetValue(form, null);
+            showNotice.Invoke(form, null);
+            Assert.True(!OwnVisible(surface));
+            Assert.Equal(0, (int)root.RowStyles[1].Height);
+            var hidden = UiLayout.CalculateHeights(form.ClientSize.Height, false, false, scale);
+            Assert.Equal(hidden.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header, (int)root.RowStyles[4].Height);
+            Assert.True(!form.IsAnimatingLayout);
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    public static Task ActivityToggleSnapsWithoutMotion()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = false;
+            using var temp = new TempDirectory();
+            using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+                null, new Version(1, 0, 0, 0), _ => true, () => false);
+            form.ClientSize = new Size(1080, 760);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+            var activityBody = (TableLayoutPanel)typeof(MainForm).GetField("activityBody", flags)!.GetValue(form)!;
+            var toggle = typeof(MainForm).GetMethod("SetActivityExpanded", flags)!;
+            var scale = UiLayout.ScaleFactor(form.DeviceDpi, form.ZoomPercent);
+            int header = (int)Math.Round(UiLayout.ActivityHeaderHeight * scale);
+
+            toggle.Invoke(form, [true]);
+            var expanded = UiLayout.CalculateHeights(form.ClientSize.Height, false, true, scale);
+            Assert.True(OwnVisible(activityBody));
+            Assert.Equal(expanded.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header + expanded.LogBodyHeight, (int)root.RowStyles[4].Height);
+            Assert.True(!form.IsAnimatingLayout);
+
+            toggle.Invoke(form, [false]);
+            var collapsed = UiLayout.CalculateHeights(form.ClientSize.Height, false, false, scale);
+            Assert.True(!OwnVisible(activityBody));
+            Assert.Equal(collapsed.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header, (int)root.RowStyles[4].Height);
+            Assert.True(!form.IsAnimatingLayout);
         }
         finally { UiMotion.AnimationsEnabledOverride = previous; }
         return Task.CompletedTask;
