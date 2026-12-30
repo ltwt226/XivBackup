@@ -925,39 +925,46 @@ internal static class AppPresentationTests
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            using var temp = new TempDirectory();
-            var config = BackupConfig.Defaults(temp.Path);
-            config.ZoomPercent = 150;
-            using var form = new MainForm(config, new BackupService(), temp.Path,
-                null, new Version(1, 0, 0, 0), _ => true, () => false);
-            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            form.ShowRecentBackups();
-            form.PerformAutoScale();
-            form.MinimumSize = Size.Empty;
-            form.Size = new Size(1380, 1080);
-            typeof(MainForm).GetMethod("UpdateResponsiveLayout", flags)!.Invoke(form, null);
-            form.PerformLayout();
-            T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
-            foreach (string name in new[] { "includeMods", "includeOrphans", "includePenumbra", "includeJustBackup", "includeDalamud", "encryptBackup" })
+            var screen = Screen.PrimaryScreen?.WorkingArea ?? Rectangle.Empty;
+            foreach (int zoom in new[] { 80, 90, 125, 150 })
             {
-                var option = Field<OptionCheckBox>(name);
-                Check(option.Height > 0, $"{name} height {option.Height}");
-                int s(int n) => UiDrawing.Scale(option, n);
-                int titleHeight = option.Height / 2 + s(3);
-                int detailHeight = option.Height - titleHeight + s(2);
-                using var detailFont = new Font(option.Font.FontFamily, Math.Max(8f, option.Font.Size - 1.5f), FontStyle.Regular);
-                int titleNeed = TextRenderer.MeasureText(option.Text, option.Font).Height;
-                int detailNeed = TextRenderer.MeasureText(option.Detail, detailFont).Height;
-                Check(titleHeight >= titleNeed && detailHeight >= detailNeed,
-                    $"{name} height {option.Height}, title {titleHeight}/{titleNeed}, detail {detailHeight}/{detailNeed}");
-            }
-            foreach (string name in new[] { "verifyBackup", "openReport", "decryptBackup", "revealBackup", "deleteBackup", "cleanUpBackups" })
-            {
-                var button = Field<ThemeButton>(name);
-                int text = TextRenderer.MeasureText(button.Text, button.Font).Width;
-                int pad = UiDrawing.Scale(button, 8);
-                Check(button.ClientSize.Width >= text + pad,
-                    $"{name} width {button.ClientSize.Width}, text {text} + {pad}");
+                int minWidth = (int)Math.Ceiling(920 * zoom / 100.0);
+                int minHeight = (int)Math.Ceiling(720 * zoom / 100.0);
+                if (zoom > 90 && (screen.Width < minWidth || screen.Height < minHeight)) continue;
+                using var temp = new TempDirectory();
+                var config = BackupConfig.Defaults(temp.Path);
+                config.ZoomPercent = zoom;
+                using var form = new MainForm(config, new BackupService(), temp.Path,
+                    null, new Version(1, 0, 0, 0), _ => true, () => false);
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                _ = form.Handle;
+                form.ShowRecentBackups();
+                form.Size = form.MinimumSize;
+                typeof(MainForm).GetMethod("UpdateResponsiveLayout", flags)!.Invoke(form, null);
+                form.PerformLayout();
+                Application.DoEvents();
+                T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
+                foreach (string name in new[] { "includeMods", "includeOrphans", "includePenumbra", "includeJustBackup", "includeDalamud", "encryptBackup" })
+                {
+                    var option = Field<OptionCheckBox>(name);
+                    Check(option.Height > 0, $"zoom {zoom} {name} height {option.Height}");
+                    int s(int n) => UiDrawing.Scale(option, n);
+                    int titleHeight = option.Height / 2 + s(3);
+                    int detailHeight = option.Height - titleHeight + s(2);
+                    using var detailFont = new Font(option.Font.FontFamily, Math.Max(8f, option.Font.Size - 1.5f), FontStyle.Regular);
+                    int titleNeed = TextRenderer.MeasureText(option.Text, option.Font).Height;
+                    int detailNeed = TextRenderer.MeasureText(option.Detail, detailFont).Height;
+                    Check(titleHeight >= titleNeed && detailHeight >= detailNeed,
+                        $"zoom {zoom} {name} height {option.Height}, title {titleHeight}/{titleNeed}, detail {detailHeight}/{detailNeed}");
+                }
+                foreach (string name in new[] { "verifyBackup", "openReport", "decryptBackup", "revealBackup", "deleteBackup", "cleanUpBackups" })
+                {
+                    var button = Field<ThemeButton>(name);
+                    int text = TextRenderer.MeasureText(button.Text, button.Font).Width;
+                    int pad = UiDrawing.Scale(button, 8);
+                    Check(button.ClientSize.Width >= text + pad,
+                        $"zoom {zoom} {name} width {button.ClientSize.Width}, text {text} + {pad}");
+                }
             }
             return Task.CompletedTask;
         }

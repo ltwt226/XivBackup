@@ -53,16 +53,16 @@ internal sealed partial class MainForm
         toolbar.Tag = "surface";
         toolbar.Dock = DockStyle.Fill;
         toolbar.Margin = Padding.Empty;
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 66));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 106));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 78));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 62));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 62));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 70));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 110));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 82));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 68));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 68));
         toolbar.ColumnStyles.Add(new(SizeType.Percent, 100));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 78));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 56));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 108));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 114));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 118));
         toolbar.RowStyles.Add(new(SizeType.Percent, 100));
         historyLayout.Controls.Add(toolbar, 0, 0);
 
