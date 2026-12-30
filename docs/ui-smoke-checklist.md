@@ -12,6 +12,13 @@ Use a temporary data directory and synthetic fixture inputs. Do not run backups 
 
 The published build was exercised with Windows UI automation and synthetic inputs. Light and dark window captures were inspected at normal and enlarged sizes. The close confirmation and cleanup were exercised with a 256 MiB synthetic archive.
 
+## Default theme
+
+Run the app with a fresh temporary `--data-dir`, and run `dotnet run --project tests/XivBackup.UiSmoke -- system-dark`.
+
+- [ ] With Windows in dark mode and a fresh data directory, confirm the workspace opens dark. Switch to light mode, restart with the same directory and confirm light persists.
+- [ ] In `system-dark`, confirm the workspace and title bar open dark and the theme button offers **Light mode**.
+
 ## Update checker
 
 Run `dotnet run --project tests/XivBackup.UiSmoke` and select a scenario. The launcher uses synthetic inputs and a fake installer launch.
