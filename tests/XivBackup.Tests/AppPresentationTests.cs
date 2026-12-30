@@ -429,6 +429,97 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    static BackupHistoryEntry HistoryEntry(
+        string fileName = "FFXIV-Backup-2026-12-30_140200.zip",
+        BackupReportStatus status = BackupReportStatus.Ok,
+        int warnings = 0, int errors = 0,
+        BackupChecksumState checksums = BackupChecksumState.Sha256,
+        long sizeBytes = 512, string detail = "") =>
+        new(Path.Combine(@"C:\backups", fileName), fileName, new DateTime(2026, 12, 30, 14, 2, 0),
+            sizeBytes, status, warnings, errors, checksums, detail);
+
+    static BackupVerificationResult Verification(BackupVerificationOutcome outcome) =>
+        new(outcome, outcome == BackupVerificationOutcome.Verified, 3, [], outcome.ToString());
+
+    public static Task HistoryListFormatsRowsAndAccessibleSummary()
+    {
+        Assert.Equal("2026-12-30 14:02", BackupHistoryList.FormatDate(new DateTime(2026, 12, 30, 14, 2, 0)));
+        Assert.Equal("512 B", BackupHistoryList.FormatSize(512));
+        Assert.Equal("1.5 KB", BackupHistoryList.FormatSize(1536));
+        Assert.Equal("18.4 MB", BackupHistoryList.FormatSize(19_293_798));
+        Assert.Equal("OK", BackupHistoryList.ReportText(HistoryEntry()));
+        Assert.Equal("Warnings (2)", BackupHistoryList.ReportText(HistoryEntry(status: BackupReportStatus.Warnings, warnings: 2)));
+        Assert.Equal("Failed", BackupHistoryList.ReportText(HistoryEntry(status: BackupReportStatus.Failed, errors: 1)));
+        Assert.Equal("Unknown", BackupHistoryList.ReportText(HistoryEntry(status: BackupReportStatus.Unknown)));
+        Assert.Equal("SHA-256", BackupHistoryList.ChecksText(BackupChecksumState.Sha256));
+        Assert.Equal("Legacy", BackupHistoryList.ChecksText(BackupChecksumState.Legacy));
+        Assert.Equal("Unknown", BackupHistoryList.ChecksText(BackupChecksumState.Unknown));
+        Assert.Equal("—", BackupHistoryList.VerifyText(null));
+        Assert.Equal("Verified", BackupHistoryList.VerifyText(Verification(BackupVerificationOutcome.Verified)));
+        Assert.Equal("Legacy OK", BackupHistoryList.VerifyText(Verification(BackupVerificationOutcome.LegacyVerified)));
+        Assert.Equal("Failed", BackupHistoryList.VerifyText(Verification(BackupVerificationOutcome.Failed)));
+        var row = new BackupHistoryListRow(
+            HistoryEntry(fileName: "FFXIV-Backup-2026-12-30_140200.zip", status: BackupReportStatus.Warnings, warnings: 2,
+                checksums: BackupChecksumState.Legacy),
+            Verification(BackupVerificationOutcome.Failed));
+        var summary = BackupHistoryList.AccessibleSummary(row);
+        Assert.True(summary.Contains("FFXIV-Backup-2026-12-30_140200.zip") && summary.Contains("2026-12-30 14:02") &&
+            summary.Contains("512 B") && summary.Contains("Warnings (2)") && summary.Contains("Legacy") &&
+            summary.Contains("Failed"));
+        return Task.CompletedTask;
+    }
+
+    public static Task HistoryListSelectionAndEmptyState()
+    {
+        using var list = new BackupHistoryList { Size = new Size(600, 200) };
+        list.ApplyPalette(ThemePalette.For("Light"));
+        var rows = new[]
+        {
+            new BackupHistoryListRow(HistoryEntry("FFXIV-Backup-2026-12-30_140200.zip"), null),
+            new BackupHistoryListRow(HistoryEntry("FFXIV-Backup-2026-12-29_140200.zip"), Verification(BackupVerificationOutcome.Verified)),
+            new BackupHistoryListRow(HistoryEntry("FFXIV-Backup-2026-12-28_140200.zip"), null)
+        };
+        int events = 0;
+        list.SelectionChanged += (_, _) => events++;
+        list.SetRows(rows, "No backups");
+        Assert.Equal(AccessibleRole.List, list.AccessibleRole);
+        Assert.Equal(0, list.SelectedIndex);
+        Assert.Equal(rows[0].Entry.Path, list.SelectedPath);
+        Assert.True(list.AccessibleDescription!.Contains(rows[0].Entry.FileName));
+        list.SelectedIndex = 2;
+        Assert.Equal(2, list.SelectedIndex);
+        Assert.True(events >= 1);
+        Assert.Equal(rows[2].Entry.Path, list.SelectedPath);
+        Assert.True(list.AccessibleDescription!.Contains(rows[2].Entry.FileName));
+        Assert.True(list.SelectPath(rows[1].Entry.Path));
+        Assert.Equal(1, list.SelectedIndex);
+        Assert.True(!list.SelectPath(@"C:\backups\missing.zip"));
+        Assert.True(!list.SelectPath(null));
+        list.SetRows([], "No backups found in this output folder.");
+        Assert.True(list.SelectedRow is null);
+        Assert.Equal(-1, list.SelectedIndex);
+        using var bitmap = new Bitmap(600, 200);
+        using var graphics = Graphics.FromImage(bitmap);
+        var args = new PaintEventArgs(graphics, new Rectangle(0, 0, 600, 200));
+        typeof(BackupHistoryList).GetMethod("OnPaint", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(list, [args]);
+        return Task.CompletedTask;
+    }
+
+    public static Task HistoryRowPaletteMeetsContrast()
+    {
+        var textPairs = new[]
+        {
+            ("Ink", "Hover"), ("Muted", "Hover"), ("SuccessText", "Hover"), ("WarningText", "Hover"),
+            ("FailedText", "Hover"), ("SuccessText", "Surface"), ("WarningText", "Surface"), ("FailedText", "Surface")
+        };
+        foreach (var theme in new[] { "Light", "Dark" })
+        {
+            var p = ThemePalette.For(theme);
+            foreach (var (fg, bg) in textPairs) Assert.True(Contrast(p[fg], p[bg]) >= 4.5);
+        }
+        return Task.CompletedTask;
+    }
+
     static double Contrast(Color a, Color b)
     {
         double first = Luminance(a), second = Luminance(b);

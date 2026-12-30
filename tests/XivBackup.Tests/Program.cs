@@ -104,6 +104,9 @@ internal static class Program
             ("Form uses DPI auto scaling", AppPresentationTests.FormUsesDpiAutoScaling),
             ("Activity content clips to panel outline", AppPresentationTests.ActivityContentClipsToPanelOutline),
             ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),
+            ("History list formats rows and accessible summary", AppPresentationTests.HistoryListFormatsRowsAndAccessibleSummary),
+            ("History list selection and empty state", AppPresentationTests.HistoryListSelectionAndEmptyState),
+            ("History row palette meets contrast", AppPresentationTests.HistoryRowPaletteMeetsContrast),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
