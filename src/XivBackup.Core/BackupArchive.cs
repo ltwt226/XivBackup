@@ -102,6 +102,7 @@ public static class BackupArchiveReader
 
         string? temporaryPath = null;
         FileStream? temporaryStream = null;
+        ZipArchive? innerZip = null;
         bool outerDisposed = false;
         try
         {
@@ -112,18 +113,40 @@ public static class BackupArchiveReader
             string tempDirectory = Path.Combine(Path.GetTempPath(), "XivBackup");
             Directory.CreateDirectory(tempDirectory);
             temporaryPath = Path.Combine(tempDirectory, "decrypt-" + Guid.NewGuid().ToString("N") + ".zip");
-            temporaryStream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite,
-                FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.Asynchronous);
+            await using (var writeStream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 65536, FileOptions.Asynchronous))
+            {
+                try
+                {
+                    var payloadEntry = outerZip.GetEntry(BackupFormat.EncryptedPayloadEntry)!;
+                    await using var payloadStream = payloadEntry.Open();
+                    await crypto.DecryptAsync(payloadStream, writeStream, token);
+                    await writeStream.FlushAsync(token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (BackupEncryptedDataException)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or NotSupportedException)
+                {
+                    throw new BackupEncryptedDataException(BackupEncryptionFormat.CorruptPayloadMessage);
+                }
+            }
+
+            outerZip.Dispose();
+            outerDisposed = true;
             try
             {
-                var payloadEntry = outerZip.GetEntry(BackupFormat.EncryptedPayloadEntry)!;
-                await using (var payloadStream = payloadEntry.Open())
-                    await crypto.DecryptAsync(payloadStream, temporaryStream, token);
-                await temporaryStream.FlushAsync(token);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
+                temporaryStream = new FileStream(temporaryPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    65536, FileOptions.Asynchronous);
+                innerZip = new ZipArchive(temporaryStream, ZipArchiveMode.Read, leaveOpen: false, Encoding.UTF8);
+                temporaryStream = null;
+                if (!innerZip.Entries.Any())
+                    throw new BackupEncryptedDataException(BackupEncryptionFormat.CorruptPayloadMessage);
             }
             catch (BackupEncryptedDataException)
             {
@@ -133,29 +156,15 @@ public static class BackupArchiveReader
             {
                 throw new BackupEncryptedDataException(BackupEncryptionFormat.CorruptPayloadMessage);
             }
-
-            outerZip.Dispose();
-            outerDisposed = true;
-            temporaryStream.Position = 0;
-            ZipArchive innerZip;
-            try
-            {
-                innerZip = new ZipArchive(temporaryStream, ZipArchiveMode.Read, leaveOpen: false, Encoding.UTF8);
-            }
-            catch (InvalidDataException)
-            {
-                throw new BackupEncryptedDataException(BackupEncryptionFormat.CorruptPayloadMessage);
-            }
-            if (!innerZip.Entries.Any())
-                throw new BackupEncryptedDataException(BackupEncryptionFormat.CorruptPayloadMessage);
             var archive = new BackupArchive(innerZip, true, fullPath, temporaryPath);
-            temporaryStream = null;
+            innerZip = null;
             temporaryPath = null;
             return archive;
         }
         catch
         {
             if (!outerDisposed) outerZip.Dispose();
+            innerZip?.Dispose();
             if (temporaryStream is not null) temporaryStream.Dispose();
             if (temporaryPath is not null) TryDelete(temporaryPath);
             throw;

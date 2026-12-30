@@ -467,4 +467,242 @@ internal static class EncryptionTests
             BackupArchiveReader.DecryptToFileAsync(source, Password, cancelDestination, cancel.Token));
         Assert.True(!File.Exists(cancelDestination));
     }
+
+    static string ReadText(ZipArchive zip, string name)
+    {
+        using var reader = new StreamReader(zip.GetEntry(name)!.Open());
+        return reader.ReadToEnd();
+    }
+
+    public static async Task WriterEncryptedArchiveLayoutAndRoundTrip()
+    {
+        using var temp = new TempDirectory();
+        string path = Path.Combine(temp.Path, "out.zip");
+        var writer = new VerifiedZipWriter { EncryptionIterationsOverride = 1000 };
+        var result = await writer.WriteAsync(path, [
+            new("manifest/mods.md", Content: Encoding.UTF8.GetBytes("mods"), Required: true),
+            new("secret/sentinel.txt", Content: Encoding.UTF8.GetBytes("TOP-SECRET-SENTINEL-123"), Required: true)
+        ], summary => ReportRenderer.Render(new BackupReport(new DateTime(2026, 1, 2, 3, 4, 5), "mods", "launcher",
+                summary.OutputFileName, 1, 0, 0, 0, false, null, [], [], 1.0, summary.Encrypted)) +
+            $"report encrypted={summary.Encrypted} file={summary.OutputFileName}", default,
+            new BackupEncryption(Password));
+        Assert.Equal(path, result.Path);
+        Assert.True(result.Summary.Encrypted);
+        Assert.Equal("manifest/mods.md|secret/sentinel.txt", string.Join("|", result.Summary.EntryNames.OrderBy(n => n, StringComparer.Ordinal)));
+
+        using (var outer = ZipFile.OpenRead(path))
+        {
+            Assert.Equal("RESTORE.md|manifest/encryption.json|payload.enc",
+                string.Join("|", outer.Entries.Select(e => e.FullName)));
+            var payload = outer.GetEntry("payload.enc")!;
+            Assert.Equal(payload.Length, payload.CompressedLength);
+            string restore = ReadText(outer, "RESTORE.md");
+            Assert.True(restore.Contains("This backup is encrypted", StringComparison.Ordinal));
+            Assert.True(restore.Contains("## 5. Verify a backup", StringComparison.Ordinal));
+            string header = ReadText(outer, "manifest/encryption.json");
+            Assert.True(BackupEncryptionHeaderCodec.TryParse(header, out var parsed, out _));
+            Assert.Equal(1000, parsed!.Iterations);
+        }
+        byte[] outerBytes = File.ReadAllBytes(path);
+        Assert.Equal(-1, outerBytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes("TOP-SECRET-SENTINEL-123")));
+        Assert.Equal(-1, outerBytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes("secret/sentinel.txt")));
+
+        using (var archive = await BackupArchiveReader.OpenAsync(path, Password, default))
+        {
+            Assert.True(archive.IsEncrypted);
+            string report = ReadText(archive.Zip, BackupFormat.ReportEntry);
+            Assert.True(report.Contains("Encryption: AES-256-GCM (PBKDF2-HMAC-SHA256, 600000 iterations)"));
+            Assert.True(report.Contains("report encrypted=True file=out.zip"));
+            using var sentinel = new StreamReader(archive.OpenEntry("secret/sentinel.txt"));
+            Assert.Equal("TOP-SECRET-SENTINEL-123", await sentinel.ReadToEndAsync());
+            Assert.True(ChecksumManifest.TryParse(ReadText(archive.Zip, BackupFormat.ChecksumsEntry), out var digests, out _));
+            Assert.True(digests.Any(d => d.Name == "secret/sentinel.txt") && digests.Any(d => d.Name == BackupFormat.ReportEntry));
+            Assert.True(!digests.Any(d => d.Name == BackupFormat.ChecksumsEntry));
+        }
+        var verified = await new BackupVerifier().VerifyAsync(path, Password, default);
+        Assert.Equal(BackupVerificationOutcome.Verified, verified.Outcome);
+        Assert.True(verified.Encrypted);
+        Assert.True((await ThrowsAsync<BackupPasswordException>(() => BackupArchiveReader.OpenAsync(path, "wrong password", default))).Message.Length > 0);
+    }
+
+    public static async Task WriterEncryptedFailureCleanupAndCollision()
+    {
+        using var temp = new TempDirectory();
+        string path = Path.Combine(temp.Path, "out.zip");
+        static string Report(ArchiveWriteSummary _) => "report";
+        var writer = new VerifiedZipWriter { EncryptionIterationsOverride = 1000 };
+        var badItem = new ArchiveItem("bad", SourcePath: "unused");
+
+        await Assert.ThrowsAsync<IOException>(() => new VerifiedZipWriter(new BrokenEncryptionSource()) { EncryptionIterationsOverride = 1000 }
+            .WriteAsync(path, [badItem], Report, default, new BackupEncryption(Password)));
+        Assert.True(!Directory.EnumerateFiles(temp.Path).Any());
+
+        await Assert.ThrowsAsync<IOException>(() => new VerifiedZipWriter(verifier: new BrokenEncryptionVerifier()) { EncryptionIterationsOverride = 1000 }
+            .WriteAsync(path, [new("ok", Content: [1], Required: true)], Report, default, new BackupEncryption(Password)));
+        Assert.True(!Directory.EnumerateFiles(temp.Path).Any());
+
+        using (var cancel = new CancellationTokenSource())
+        {
+            cancel.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => writer.WriteAsync(path,
+                [new("ok", Content: [1], Required: true)], Report, cancel.Token, new BackupEncryption(Password)));
+            Assert.True(!Directory.EnumerateFiles(temp.Path).Any());
+        }
+
+        using (var cancel = new CancellationTokenSource())
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                new VerifiedZipWriter(new CancelingEncryptionSource(cancel)) { EncryptionIterationsOverride = 1000 }
+                    .WriteAsync(path, [new("ok", SourcePath: "unused")], Report, cancel.Token, new BackupEncryption(Password)));
+            Assert.True(!Directory.EnumerateFiles(temp.Path).Any());
+        }
+
+        File.WriteAllText(path, "existing");
+        var collision = await writer.WriteAsync(path, [new("ok", Content: [1], Required: true)], Report, default, new BackupEncryption(Password));
+        Assert.True(collision.Path != path && File.Exists(collision.Path));
+        Assert.Equal("existing", File.ReadAllText(path));
+        Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+
+        string collisionPath = Path.Combine(temp.Path, "collide.zip");
+        var verifier = new CollidingEncryptionVerifier(collisionPath);
+        var result = await new VerifiedZipWriter(verifier: verifier) { EncryptionIterationsOverride = 1000 }
+            .WriteAsync(collisionPath, [new("ok", Content: [1])], s => s.OutputFileName, default, new BackupEncryption(Password));
+        Assert.Equal(2, verifier.Calls);
+        Assert.Equal("existing", File.ReadAllText(collisionPath));
+        Assert.True(result.Path.EndsWith("-1.zip", StringComparison.Ordinal));
+        using (var archive = await BackupArchiveReader.OpenAsync(result.Path, Password, default))
+            Assert.Equal(Path.GetFileName(result.Path), ReadText(archive.Zip, BackupFormat.ReportEntry));
+        Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+    }
+
+    public static async Task ServiceEncryptsAndLogsWithoutPassword()
+    {
+        const string password = "s3cret-passphrase";
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ModsDir = Path.Combine(temp.Path, "mods");
+        config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+        config.JustBackupDir = Path.Combine(temp.Path, "jb");
+        config.IncludeJustBackup = false;
+        config.IncludePenumbra = false;
+        config.EncryptBackups = true;
+        Directory.CreateDirectory(Path.Combine(config.ModsDir, "[test]"));
+        File.WriteAllText(Path.Combine(config.ModsDir, "[test]", "meta.json"), """{"Name":"Test"}""");
+        Directory.CreateDirectory(config.XIVLauncherDir);
+        Directory.CreateDirectory(Path.Combine(config.XIVLauncherDir, "pluginConfigs"));
+        File.WriteAllText(Path.Combine(config.XIVLauncherDir, "pluginConfigs", "Penumbra.json"), "{}");
+        File.WriteAllText(Path.Combine(config.XIVLauncherDir, "dalamudConfig.json"), """{"ok":true}""");
+        var service = new BackupService(new QuietProbe(), new VerifiedZipWriter { EncryptionIterationsOverride = 1000 });
+        var result = await service.RunAsync(config, null, null, default, null, new BackupEncryption(password));
+        Assert.Equal("Success", result.Status);
+        Assert.Equal(0, result.ExitCode);
+        Assert.True(result.Encrypted);
+        Assert.True(result.SummaryMessage.StartsWith("Encrypted backup saved to ", StringComparison.Ordinal));
+        Assert.True(result.ZipPath is not null && File.Exists(result.ZipPath));
+        Assert.True(!result.SummaryMessage.Contains(password));
+        string log = File.ReadAllText(result.LogPath!);
+        Assert.True(log.Contains("Encryption enabled: AES-256-GCM with PBKDF2-HMAC-SHA256 (600000 iterations)."));
+        Assert.True(log.Contains("Verified encrypted backup:"));
+        Assert.True(!log.Contains(password));
+        using (var archive = await BackupArchiveReader.OpenAsync(result.ZipPath!, password, default))
+            Assert.True(ReadText(archive.Zip, BackupFormat.ReportEntry).Contains("Encryption: AES-256-GCM"));
+        Assert.True((await new BackupVerifier().VerifyAsync(result.ZipPath!, password, default)).Outcome == BackupVerificationOutcome.Verified);
+    }
+
+    public static async Task ServiceRejectsMismatchedEncryptionFlags()
+    {
+        using var temp = new TempDirectory();
+        BackupConfig Config()
+        {
+            var config = BackupConfig.Defaults(temp.Path);
+            config.ModsDir = Path.Combine(temp.Path, "mods");
+            config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+            config.JustBackupDir = Path.Combine(temp.Path, "jb");
+            config.OutputDir = Path.Combine(temp.Path, "out-" + Guid.NewGuid().ToString("N"));
+            config.IncludeJustBackup = false;
+            config.IncludePenumbra = false;
+            return config;
+        }
+        var missing = Config();
+        missing.EncryptBackups = true;
+        var missingResult = await new BackupService().RunAsync(missing, null, null, default);
+        Assert.Equal("Failed", missingResult.Status);
+        Assert.Equal(2, missingResult.ExitCode);
+        Assert.True(missingResult.ZipPath is null);
+        Assert.True(missingResult.LogPath is not null && File.Exists(missingResult.LogPath));
+        Assert.True(File.ReadAllText(missingResult.LogPath!).Contains("Encryption is enabled but no password was provided."));
+        Assert.True(!Directory.Exists(missing.OutputDir) || !Directory.EnumerateFiles(missing.OutputDir).Any());
+
+        var extra = Config();
+        extra.EncryptBackups = false;
+        var extraResult = await new BackupService().RunAsync(extra, null, null, default, null, new BackupEncryption("some-password"));
+        Assert.Equal("Failed", extraResult.Status);
+        Assert.Equal(2, extraResult.ExitCode);
+        Assert.True(extraResult.ZipPath is null);
+        Assert.True(extraResult.LogPath is not null && File.ReadAllText(extraResult.LogPath!).Contains("Encryption was provided but EncryptBackups is disabled."));
+        Assert.True(!Directory.Exists(extra.OutputDir) || !Directory.EnumerateFiles(extra.OutputDir).Any());
+    }
+
+    public static Task EncryptionPreferenceDefaultsAndRoundTrips()
+    {
+        using var temp = new TempDirectory();
+        Assert.Equal(false, BackupConfig.Defaults(temp.Path).EncryptBackups);
+        File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"ModsDir":"D:\\Mods","IncludeMods":false}""");
+        Assert.Equal(false, ConfigStore.Load(temp.Path).EncryptBackups);
+        var config = BackupConfig.Defaults(temp.Path);
+        config.EncryptBackups = true;
+        ConfigStore.Save(temp.Path, config);
+        var loaded = ConfigStore.Load(temp.Path);
+        Assert.True(loaded.EncryptBackups);
+        string json = File.ReadAllText(Path.Combine(temp.Path, "config.json"));
+        Assert.True(json.Contains("\"EncryptBackups\": true"));
+        Assert.True(!json.Contains("Password", StringComparison.OrdinalIgnoreCase));
+        return Task.CompletedTask;
+    }
+
+    sealed class QuietProbe : IPreflightProbe
+    {
+        readonly WindowsPreflightProbe real = new();
+        public bool DirectoryExists(string path) => real.DirectoryExists(path);
+        public void CreateDirectory(string path) => real.CreateDirectory(path);
+        public bool CanWriteDirectory(string path) => real.CanWriteDirectory(path);
+        public long? AvailableBytes(string path) => real.AvailableBytes(path);
+        public IReadOnlyList<string> RunningProcessNames() => [];
+    }
+
+    sealed class BrokenEncryptionSource : IArchiveSource
+    {
+        public Stream OpenRead(ArchiveItem item) => new BrokenEncryptionStream();
+    }
+    sealed class BrokenEncryptionStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default) =>
+            ValueTask.FromException<int>(new IOException("read failed"));
+    }
+    sealed class BrokenEncryptionVerifier : IZipVerifier
+    {
+        public Task VerifyAsync(string path, IReadOnlyList<EntryDigest> expected, CancellationToken token) =>
+            Task.FromException(new IOException("verification failed"));
+    }
+    sealed class CancelingEncryptionSource(CancellationTokenSource cancel) : IArchiveSource
+    {
+        public Stream OpenRead(ArchiveItem item) => new CancelingEncryptionStream(cancel);
+    }
+    sealed class CancelingEncryptionStream(CancellationTokenSource cancel) : MemoryStream([1, 2, 3])
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            cancel.Cancel();
+            return ValueTask.FromCanceled<int>(token);
+        }
+    }
+    sealed class CollidingEncryptionVerifier(string path) : IZipVerifier
+    {
+        public int Calls { get; private set; }
+        public async Task VerifyAsync(string temporary, IReadOnlyList<EntryDigest> expected, CancellationToken token)
+        {
+            await new ZipVerifier().VerifyAsync(temporary, expected, token);
+            if (++Calls == 1) File.WriteAllText(path, "existing");
+        }
+    }
 }

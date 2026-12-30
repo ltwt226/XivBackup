@@ -5,7 +5,7 @@ namespace XivBackup.Core;
 
 public sealed record BackupProgress(string Message);
 public sealed record BackupResult(string Status, int ExitCode, string? ZipPath, string? LogPath,
-    string SummaryMessage, int WarningCount, int ErrorCount, double DurationSeconds);
+    string SummaryMessage, int WarningCount, int ErrorCount, double DurationSeconds, bool Encrypted = false);
 public sealed class BackupCanceledException(string? logPath, Exception innerException, CancellationToken token)
     : OperationCanceledException("Backup canceled.", innerException, token)
 {
@@ -19,7 +19,7 @@ public sealed class BackupService
     public BackupService(IPreflightProbe? probe = null, VerifiedZipWriter? writer = null)
     { this.probe = probe ?? new WindowsPreflightProbe(); this.writer = writer ?? new(); }
 
-    public async Task<BackupResult> RunAsync(BackupConfig config, string? overrideFile, IProgress<BackupProgress>? progress, CancellationToken cancellationToken, Action<string>? logCallback = null)
+    public async Task<BackupResult> RunAsync(BackupConfig config, string? overrideFile, IProgress<BackupProgress>? progress, CancellationToken cancellationToken, Action<string>? logCallback = null, BackupEncryption? encryption = null)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         RunLog? log = null;
@@ -29,6 +29,12 @@ public sealed class BackupService
         {
             log = new(config.LogDir, logCallback);
             log.Write("INFO", "Starting XivBackup run.");
+            if (config.EncryptBackups && encryption is null)
+                throw new ArgumentException("Encryption is enabled but no password was provided.");
+            if (!config.EncryptBackups && encryption is not null)
+                throw new ArgumentException("Encryption was provided but EncryptBackups is disabled.");
+            if (config.EncryptBackups)
+                log.Write("INFO", $"Encryption enabled: {BackupEncryptionFormat.CipherName} with {BackupEncryptionFormat.KdfName} ({BackupEncryptionFormat.DefaultIterations} iterations).");
             cancellationToken.ThrowIfCancellationRequested();
             Progress("Locating JustBackup archive...");
             var jb = config.IncludeJustBackup ? JustBackupFinder.Find(config, overrideFile, DateTime.Now, Warn) : null;
@@ -67,7 +73,7 @@ public sealed class BackupService
             if (jb is not null) items.Add(new("justbackup/" + jb.FileName, jb.Path, Store: true));
             if (items.Count == 0) throw new IOException("No usable backup data was found.");
             Text("RESTORE.md", ReportRenderer.RestoreGuide());
-            Progress("Creating and verifying backup...");
+            Progress(config.EncryptBackups ? "Creating and verifying encrypted backup..." : "Creating and verifying backup...");
             var result = await writer.WriteAsync(Path.Combine(config.OutputDir, name), items, summary =>
             {
                 if (!summary.EntryNames.Any(n => n != "RESTORE.md")) throw new IOException("No usable backup data was found.");
@@ -79,11 +85,12 @@ public sealed class BackupService
                     entries.Count(n => n.StartsWith("penumbra/", StringComparison.Ordinal)),
                     entries.Contains("dalamud/dalamudConfig.json"),
                     writtenJb,
-                    log.Warnings.Concat(summary.SkippedWarnings).ToArray(), log.Errors.ToArray(), watch.Elapsed.TotalSeconds);
+                    log.Warnings.Concat(summary.SkippedWarnings).ToArray(), log.Errors.ToArray(), watch.Elapsed.TotalSeconds,
+                    summary.Encrypted);
                 return ReportRenderer.Render(report);
-            }, cancellationToken);
+            }, cancellationToken, config.EncryptBackups ? encryption : null);
             foreach (var warning in result.Summary.SkippedWarnings) Warn(warning);
-            log.Write("INFO", $"Verified backup: {result.Path}");
+            log.Write("INFO", result.Summary.Encrypted ? $"Verified encrypted backup: {result.Path}" : $"Verified backup: {result.Path}");
             if (config.KeepLastBackups > 0)
             {
                 var retention = BackupRetention.Prune(config.OutputDir, config.KeepLastBackups, [result.Path]);
@@ -93,7 +100,9 @@ public sealed class BackupService
                     Warn($"Retention: could not remove {failure}");
             }
             return new(log.Warnings.Count == 0 ? "Success" : "Warnings", log.Warnings.Count == 0 ? 0 : 1,
-                result.Path, log.Path, $"Backup saved to {result.Path}", log.Warnings.Count, log.Errors.Count, watch.Elapsed.TotalSeconds);
+                result.Path, log.Path,
+                result.Summary.Encrypted ? $"Encrypted backup saved to {result.Path}" : $"Backup saved to {result.Path}",
+                log.Warnings.Count, log.Errors.Count, watch.Elapsed.TotalSeconds, result.Summary.Encrypted);
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
