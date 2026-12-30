@@ -72,9 +72,10 @@ internal sealed class LogScrollBar : Control
     {
         int count = log.LineCount, visible = log.VisibleLines;
         if (count <= visible || Height < 8) return Rectangle.Empty;
-        int height = Math.Clamp(Height * visible / count, Math.Min(18, Height), Height);
+        int width = Math.Max(1, UiDrawing.Scale(this, 4));
+        int height = Math.Clamp(Height * visible / count, Math.Min(UiDrawing.Scale(this, 18), Height), Height);
         int top = (Height - height) * Math.Clamp(log.FirstLine, 0, count - visible) / Math.Max(1, count - visible);
-        return new((Width - 4) / 2, top, 4, height);
+        return new((Width - width) / 2, top, width, height);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -86,8 +87,9 @@ internal sealed class LogScrollBar : Control
         if (thumb.IsEmpty) return;
         using var track = new SolidBrush(Color.FromArgb(45, p["LogText"]));
         using var fill = new SolidBrush(hovered || dragging ? p["Accent"] : Color.FromArgb(150, p["LogText"]));
-        using var trackPath = UiDrawing.Rounded(new(thumb.Left, 0, 4, Height), 2);
-        using var thumbPath = UiDrawing.Rounded(thumb, 2);
+        int radius = (thumb.Width + 1) / 2;
+        using var trackPath = UiDrawing.Rounded(new(thumb.Left, 0, thumb.Width, Height), radius);
+        using var thumbPath = UiDrawing.Rounded(thumb, radius);
         g.FillPath(track, trackPath); g.FillPath(fill, thumbPath);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, ClientRectangle);
     }

@@ -32,3 +32,11 @@ Run `dotnet run --project tests/XivBackup.UiSmoke` and select a scenario. The la
 - [x] In `slow`, start and cancel a download. Confirm the notice returns. The download tests check partial-file cleanup.
 - [x] In `failed-launch`, confirm both prompts and verify the app remains open with an error.
 - [x] In `backup`, start a backup. During delayed verification, confirm the installation action is disabled. Close and cancel the backup.
+
+## Display scaling
+
+Use a 100% display and a scaled display (for example 125% or 150%) where available.
+
+- [ ] On a scaled display, confirm text, icons and custom-drawn outlines are sharp rather than bitmap-stretched.
+- [ ] Move the window between the 100% and scaled displays. Confirm the workspace keeps its logical size and no controls clip or overlap.
+- [ ] In both themes, check input outlines, check boxes, status mark and activity log scroll bar at each scaling.

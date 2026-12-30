@@ -40,7 +40,7 @@ internal sealed class ThemeButton : Button
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), UiDrawing.Scale(this, 8));
         using var fill = new SolidBrush(back);
-        using var border = new Pen(edge);
+        using var border = new Pen(edge, UiDrawing.Scale(this, 1));
         g.FillPath(fill, shape); g.DrawPath(border, shape);
         int iconSize = UiDrawing.Scale(this, 16), gap = UiDrawing.Scale(this, 7);
         var flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
@@ -52,11 +52,12 @@ internal sealed class ThemeButton : Button
             UiDrawing.Icon(g, new(left, (Height - iconSize) / 2, iconSize, iconSize), Icon, text);
             left += iconSize + gap;
         }
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(left, 0, Math.Max(0, Width - left - 3), Height), text, flags | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(left, 0, Math.Max(0, Width - left - UiDrawing.Scale(this, 3)), Height), text, flags | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         if (Focused && ShowFocusCues)
         {
-            using var focus = UiDrawing.Rounded(new(2, 2, Width - 5, Height - 5), UiDrawing.Scale(this, 6));
-            using var pen = new Pen(primary ? text : p["Accent"], 2);
+            int inset = UiDrawing.Scale(this, 2);
+            using var focus = UiDrawing.Rounded(new(inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1), UiDrawing.Scale(this, 6));
+            using var pen = new Pen(primary ? text : p["Accent"], UiDrawing.Scale(this, 2));
             g.DrawPath(pen, focus);
         }
     }

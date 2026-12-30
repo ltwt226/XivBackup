@@ -45,10 +45,11 @@ internal sealed class ThemeProgressBar : Control
         base.OnPaint(e);
         if (ClientSize.Width < 2 || ClientSize.Height < 2) return;
         using var background = new SolidBrush(track);
-        using var edge = new Pen(border);
+        using var edge = new Pen(border, UiDrawing.Scale(this, 1));
         using var accent = new SolidBrush(fill);
         e.Graphics.FillRectangle(background, ClientRectangle);
-        var inner = Rectangle.Inflate(ClientRectangle, -1, -1);
+        int inset = UiDrawing.Scale(this, 1);
+        var inner = new Rectangle(inset, inset, Math.Max(0, ClientSize.Width - inset * 2), Math.Max(0, ClientSize.Height - inset * 2));
         if (complete) e.Graphics.FillRectangle(accent, inner);
         else if (fraction is double value)
         {
@@ -57,7 +58,7 @@ internal sealed class ThemeProgressBar : Control
         }
         else if (running)
         {
-            int width = Math.Max(12, inner.Width / 4);
+            int width = Math.Max(UiDrawing.Scale(this, 12), inner.Width / 4);
             int x = inner.Left + (inner.Width + width) * step / 100 - width;
             var segment = Rectangle.Intersect(inner, new Rectangle(x, inner.Top, width, inner.Height));
             if (segment.Width > 0) e.Graphics.FillRectangle(accent, segment);
