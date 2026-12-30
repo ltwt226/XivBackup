@@ -7,7 +7,7 @@ public sealed class BackupConfig
     public string JustBackupDir { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustBackup");
     public string OutputDir { get; set; } = "";
     public string LogDir { get; set; } = "";
-    public string Theme { get; set; } = "Light";
+    public string Theme { get; set; } = "System";
     public bool IncludeMods { get; set; } = true;
     public bool IncludePenumbra { get; set; } = true;
     public bool IncludeOrphans { get; set; }
@@ -21,5 +21,6 @@ public sealed class BackupConfig
     };
 
     public static string NormalizeTheme(string? theme) =>
-        string.Equals(theme, "Dark", StringComparison.OrdinalIgnoreCase) ? "Dark" : "Light";
+        string.Equals(theme, "Dark", StringComparison.OrdinalIgnoreCase) ? "Dark" :
+        string.Equals(theme, "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "System";
 }

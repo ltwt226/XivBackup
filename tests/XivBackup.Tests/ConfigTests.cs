@@ -26,21 +26,55 @@ internal static class ConfigTests
         Assert.True(rejected);
         return Task.CompletedTask;
     }
-    public static Task LegacyConfigDefaultsToLight()
+    public static Task FreshConfigDefaultsToSystem()
+    {
+        using var temp = new TempDirectory();
+        Assert.Equal("System", BackupConfig.Defaults(temp.Path).Theme);
+        Assert.Equal("System", ConfigStore.Load(temp.Path).Theme);
+        return Task.CompletedTask;
+    }
+    public static Task LegacyConfigDefaultsToSystem()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"ModsDir":"D:\\Mods","IncludeMods":false}""");
         var config = ConfigStore.Load(temp.Path);
-        Assert.Equal("Light", config.Theme);
+        Assert.Equal("System", config.Theme);
         Assert.Equal(@"D:\Mods", config.ModsDir);
         Assert.Equal(false, config.IncludeMods);
         return Task.CompletedTask;
     }
-    public static Task InvalidThemeDefaultsToLight()
+    public static Task InvalidThemeDefaultsToSystem()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"Theme":"unknown"}""");
-        Assert.Equal("Light", ConfigStore.Load(temp.Path).Theme);
+        Assert.Equal("System", ConfigStore.Load(temp.Path).Theme);
+        return Task.CompletedTask;
+    }
+    public static Task NormalizeThemeCanonicalizesValues()
+    {
+        Assert.Equal("Light", BackupConfig.NormalizeTheme("light"));
+        Assert.Equal("Dark", BackupConfig.NormalizeTheme("DARK"));
+        Assert.Equal("System", BackupConfig.NormalizeTheme("system"));
+        Assert.Equal("System", BackupConfig.NormalizeTheme(null));
+        Assert.Equal("System", BackupConfig.NormalizeTheme("unknown"));
+        return Task.CompletedTask;
+    }
+    public static Task ExplicitSavedThemeStaysExplicit()
+    {
+        using var temp = new TempDirectory();
+        foreach (var theme in new[] { "Light", "Dark" })
+        {
+            File.WriteAllText(Path.Combine(temp.Path, "config.json"), $"{{\"Theme\":\"{theme}\"}}");
+            Assert.Equal(theme, ConfigStore.Load(temp.Path).Theme);
+        }
+        return Task.CompletedTask;
+    }
+    public static Task SystemThemeRoundTripsThroughSave()
+    {
+        using var temp = new TempDirectory();
+        ConfigStore.Save(temp.Path, BackupConfig.Defaults(temp.Path));
+        Assert.Equal("System", ConfigStore.Load(temp.Path).Theme);
+        Assert.True(File.ReadAllText(Path.Combine(temp.Path, "config.json")).Contains("\"Theme\": \"System\""));
         return Task.CompletedTask;
     }
     public static Task RoundTripPreservesThemeAndPaths()
