@@ -176,6 +176,31 @@ internal static class ConfigTests
         Assert.Equal(100, ConfigStore.Load(temp.Path).ZoomPercent);
         return Task.CompletedTask;
     }
+    public static Task KeepLastBackupsDefaultsNormalizesAndRoundTrips()
+    {
+        using var temp = new TempDirectory();
+        Assert.Equal(0, BackupConfig.Defaults(temp.Path).KeepLastBackups);
+        File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"ModsDir":"D:\\Mods","IncludeMods":false}""");
+        Assert.Equal(0, ConfigStore.Load(temp.Path).KeepLastBackups);
+        Assert.Equal(0, BackupConfig.NormalizeKeepLastBackups(-5));
+        Assert.Equal(0, BackupConfig.NormalizeKeepLastBackups(0));
+        Assert.Equal(3, BackupConfig.NormalizeKeepLastBackups(3));
+        File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"KeepLastBackups":-4,"ModsDir":"D:\\Mods"}""");
+        var loaded = ConfigStore.Load(temp.Path);
+        Assert.Equal(0, loaded.KeepLastBackups);
+        Assert.Equal(@"D:\Mods", loaded.ModsDir);
+        var config = BackupConfig.Defaults(temp.Path);
+        config.KeepLastBackups = 7;
+        ConfigStore.Save(temp.Path, config);
+        Assert.Equal(7, ConfigStore.Load(temp.Path).KeepLastBackups);
+        Assert.True(File.ReadAllText(Path.Combine(temp.Path, "config.json")).Contains("\"KeepLastBackups\": 7"));
+        config.KeepLastBackups = -2;
+        ConfigStore.Save(temp.Path, config);
+        Assert.Equal(0, config.KeepLastBackups);
+        Assert.Equal(0, ConfigStore.Load(temp.Path).KeepLastBackups);
+        return Task.CompletedTask;
+    }
+
     public static Task SchemaInvalidZoomPreservesOtherSettings()
     {
         using var temp = new TempDirectory();

@@ -162,3 +162,59 @@ public static class BackupHistoryScanner
             CultureInfo.InvariantCulture, out count) && count >= 0;
     }
 }
+
+public sealed record BackupRetentionResult(IReadOnlyList<string> Deleted, IReadOnlyList<string> Failures);
+
+public static class BackupRetention
+{
+    public static IReadOnlyList<string> Plan(string? outputDir, int keepLast, IReadOnlyCollection<string>? protectedPaths = null)
+    {
+        if (keepLast <= 0 || string.IsNullOrWhiteSpace(outputDir)) return [];
+        List<string> files;
+        try
+        {
+            if (!Directory.Exists(outputDir)) return [];
+            files = Directory.EnumerateFiles(outputDir)
+                .Where(file => BackupFileNames.IsBackupName(Path.GetFileName(file))).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return [];
+        }
+        files.Sort((left, right) => BackupFileNames.CompareNewestFirst(Path.GetFileName(left), Path.GetFileName(right)));
+        var expired = files.Skip(keepLast);
+        if (protectedPaths is { Count: > 0 })
+        {
+            var protectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in protectedPaths)
+            {
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                try { protectedSet.Add(Path.GetFullPath(path)); }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }
+            }
+            expired = expired.Where(path => !protectedSet.Contains(Path.GetFullPath(path)));
+        }
+        var result = expired.Select(Path.GetFullPath).ToList();
+        result.Reverse();
+        return result;
+    }
+
+    public static BackupRetentionResult Prune(string? outputDir, int keepLast, IReadOnlyCollection<string>? protectedPaths = null)
+    {
+        var deleted = new List<string>();
+        var failures = new List<string>();
+        foreach (var path in Plan(outputDir, keepLast, protectedPaths))
+        {
+            try
+            {
+                File.Delete(path);
+                deleted.Add(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failures.Add($"{path}: {ex.Message}");
+            }
+        }
+        return new(deleted, failures);
+    }
+}

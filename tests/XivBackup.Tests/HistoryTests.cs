@@ -138,4 +138,131 @@ internal static class HistoryTests
         cancel.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => BackupHistoryScanner.ScanAsync(temp.Path, cancel.Token));
     }
+
+    static string Touch(string directory, string fileName)
+    {
+        var path = Path.Combine(directory, fileName);
+        File.WriteAllText(path, "synthetic backup");
+        return Path.GetFullPath(path);
+    }
+
+    sealed class QuietProbe : IPreflightProbe
+    {
+        readonly WindowsPreflightProbe real = new();
+        public bool DirectoryExists(string path) => real.DirectoryExists(path);
+        public void CreateDirectory(string path) => real.CreateDirectory(path);
+        public bool CanWriteDirectory(string path) => real.CanWriteDirectory(path);
+        public long? AvailableBytes(string path) => real.AvailableBytes(path);
+        public IReadOnlyList<string> RunningProcessNames() => [];
+    }
+
+    public static Task RetentionPlanKeepsNewestAndOrdersBySuffix()
+    {
+        using var temp = new TempDirectory();
+        var a = Touch(temp.Path, "FFXIV-Backup-2026-12-28_100000.zip");
+        var b = Touch(temp.Path, "FFXIV-Backup-2026-12-29_100000.zip");
+        var c = Touch(temp.Path, "FFXIV-Backup-2026-12-29_100000-1.zip");
+        Touch(temp.Path, "FFXIV-Backup-2026-12-29_100000-2.zip");
+        Touch(temp.Path, "FFXIV-Backup-2026-12-30_090000.zip");
+        var other = Touch(temp.Path, "other.zip");
+        var log = Touch(temp.Path, "notes.txt");
+
+        var plan = BackupRetention.Plan(temp.Path, 2);
+        Assert.Equal(string.Join("|", new[] { a, b, c }), string.Join("|", plan));
+        Assert.Equal(0, BackupRetention.Plan(temp.Path, 0).Count);
+        Assert.Equal(0, BackupRetention.Plan(temp.Path, -1).Count);
+        Assert.Equal(0, BackupRetention.Plan(temp.Path, 5).Count);
+        Assert.Equal(0, BackupRetention.Plan(temp.Path, 9).Count);
+        Assert.True(File.Exists(other) && File.Exists(log));
+        return Task.CompletedTask;
+    }
+
+    public static Task RetentionProtectsCurrentRunWithFutureDatedFile()
+    {
+        using var temp = new TempDirectory();
+        var future = Touch(temp.Path, "FFXIV-Backup-2099-01-01_000000.zip");
+        var protectedPath = Touch(temp.Path, "FFXIV-Backup-2026-12-30_120000.zip");
+        var old = Touch(temp.Path, "FFXIV-Backup-2026-12-29_120000.zip");
+        var plan = BackupRetention.Plan(temp.Path, 1, [protectedPath]);
+        Assert.Equal(old, string.Join("|", plan));
+        var result = BackupRetention.Prune(temp.Path, 1, [protectedPath]);
+        Assert.Equal(old, string.Join("|", result.Deleted));
+        Assert.Equal(0, result.Failures.Count);
+        Assert.True(!File.Exists(old));
+        Assert.True(File.Exists(future) && File.Exists(protectedPath));
+        return Task.CompletedTask;
+    }
+
+    public static Task RetentionPruneReportsDeleteFailure()
+    {
+        using var temp = new TempDirectory();
+        Touch(temp.Path, "FFXIV-Backup-2026-12-30_100000.zip");
+        var locked = Touch(temp.Path, "FFXIV-Backup-2026-12-29_100000.zip");
+        var unlocked = Touch(temp.Path, "FFXIV-Backup-2026-12-28_100000.zip");
+        using (var stream = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var result = BackupRetention.Prune(temp.Path, 1);
+            Assert.Equal(unlocked, string.Join("|", result.Deleted));
+            Assert.Equal(1, result.Failures.Count);
+            Assert.True(result.Failures[0].Contains(locked, StringComparison.OrdinalIgnoreCase));
+            Assert.True(File.Exists(locked));
+        }
+        Assert.True(!File.Exists(unlocked));
+        return Task.CompletedTask;
+    }
+
+    static async Task<BackupResult> RunSynthetic(BackupConfig config) =>
+        await new BackupService(new QuietProbe()).RunAsync(config, null, null, default);
+
+    static void CreateSyntheticInputs(BackupConfig config)
+    {
+        Directory.CreateDirectory(Path.Combine(config.ModsDir, "[test]"));
+        File.WriteAllText(Path.Combine(config.ModsDir, "[test]", "meta.json"), """{"Name":"Test"}""");
+        Directory.CreateDirectory(config.XIVLauncherDir);
+        File.WriteAllText(Path.Combine(config.XIVLauncherDir, "dalamudConfig.json"), """{"ok":true}""");
+    }
+
+    public static async Task BackupServicePrunesAfterSuccessAndLogs()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ModsDir = Path.Combine(temp.Path, "mods");
+        config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+        config.JustBackupDir = Path.Combine(temp.Path, "jb");
+        config.IncludeMods = false;
+        config.IncludePenumbra = false;
+        config.IncludeJustBackup = false;
+        config.KeepLastBackups = 2;
+        CreateSyntheticInputs(config);
+        Directory.CreateDirectory(config.OutputDir);
+        var older = Touch(config.OutputDir, "FFXIV-Backup-2026-01-01_000000.zip");
+        var newer = Touch(config.OutputDir, "FFXIV-Backup-2026-01-02_000000.zip");
+        var unrelated = Touch(config.OutputDir, "unrelated.zip");
+        var result = await RunSynthetic(config);
+        Assert.Equal("Success", result.Status);
+        Assert.Equal(0, result.ExitCode);
+        Assert.True(result.LogPath is not null && File.Exists(result.LogPath));
+        Assert.True(!File.Exists(older));
+        Assert.True(File.Exists(newer) && File.Exists(unrelated));
+        var matching = Directory.EnumerateFiles(config.OutputDir).Where(f => BackupFileNames.IsBackupName(Path.GetFileName(f))).ToList();
+        Assert.Equal(2, matching.Count);
+        Assert.True(matching.Any(f => Path.GetFileName(f) == Path.GetFileName(result.ZipPath)));
+        var log = File.ReadAllText(result.LogPath!);
+        Assert.True(log.Contains("Retention: removed old backup", StringComparison.Ordinal));
+    }
+
+    public static async Task BackupServiceDoesNotPruneOnFailure()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ModsDir = Path.Combine(temp.Path, "missing-mods");
+        config.XIVLauncherDir = Path.Combine(temp.Path, "missing-launcher");
+        config.JustBackupDir = Path.Combine(temp.Path, "missing-jb");
+        config.KeepLastBackups = 1;
+        Directory.CreateDirectory(config.OutputDir);
+        var old = Touch(config.OutputDir, "FFXIV-Backup-2026-01-01_000000.zip");
+        var result = await RunSynthetic(config);
+        Assert.Equal(2, result.ExitCode);
+        Assert.True(File.Exists(old));
+    }
 }
