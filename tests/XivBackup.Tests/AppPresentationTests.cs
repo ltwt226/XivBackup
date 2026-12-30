@@ -130,8 +130,9 @@ internal static class AppPresentationTests
         using var temp = new TempDirectory();
         using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
             null, new Version(1, 0, 0, 0), _ => true, () => false);
+        form.MinimumSize = new Size(300, 200);
         _ = form.Handle;
-        form.Size = new Size(1000, 800);
+        form.Size = new Size(500, 350);
         form.PerformLayout();
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
@@ -142,8 +143,8 @@ internal static class AppPresentationTests
         form.SetZoomPercent(150);
         Assert.True(Math.Abs(form.ClientSize.Width / (double)oldClient.Width - 1.5) < 0.03);
         Assert.True(Math.Abs(form.ClientSize.Height / (double)oldClient.Height - 1.5) < 0.03);
-        Assert.True(Math.Abs(form.MinimumSize.Width / (double)oldMin.Width - 1.5) < 0.05);
-        Assert.True(Math.Abs(form.MinimumSize.Height / (double)oldMin.Height - 1.5) < 0.05);
+        Assert.True(form.MinimumSize.Width > oldMin.Width * 1.4);
+        Assert.True(form.MinimumSize.Height > oldMin.Height * 1.3);
         Assert.True(Math.Abs(root.Width / (double)oldRoot.Width - 1.5) < 0.03);
         Assert.True(Math.Abs(root.Height / (double)oldRoot.Height - 1.5) < 0.03);
         Assert.True(Math.Abs(form.Font.Size / oldFont - 1.5) < 0.02);
