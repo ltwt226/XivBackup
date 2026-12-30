@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing;
 using System.Windows.Forms.Automation;
 using XivBackup.Core;
 
@@ -9,7 +10,8 @@ internal sealed partial class MainForm : Form
     readonly BackupConfig config;
     readonly BackupService service;
     readonly string dataDir;
-    readonly UiFonts fonts;
+    UiFonts fonts;
+    readonly List<(Control Control, UiFontRole Role)> fontBindings = [];
     readonly ToolTip tips = new();
     readonly TableLayoutPanel shellLayout;
     readonly TableLayoutPanel rootLayout;
@@ -34,21 +36,30 @@ internal sealed partial class MainForm : Form
     TableLayoutPanel? activityBody;
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;
+    int zoomPercent;
     CancellationTokenSource? cancellation;
     Task<BackupResult>? active;
     bool closing, allowClose, activityExpanded;
+
+    internal int ZoomPercent => zoomPercent;
+    internal double ZoomFactor => zoomPercent / 100.0;
 
     public MainForm(BackupConfig config, BackupService service, string dataDir, UpdateChecker? checker = null,
         Version? currentVersion = null, Func<string, bool>? launchInstaller = null, Func<bool?>? isWindowsDark = null)
     {
         this.config = config; this.service = service; this.dataDir = dataDir;
-        fonts = new UiFonts();
+        zoomPercent = BackupConfig.NormalizeZoomPercent(config.ZoomPercent);
+        config.ZoomPercent = zoomPercent;
+        fonts = new UiFonts(ZoomFactor);
         InitializeUpdateServices(checker, currentVersion, launchInstaller);
         var readWindowsTheme = isWindowsDark ?? new Func<bool?>(WindowsTheme.IsDarkAppTheme);
         palette = ThemePalette.For(ThemeResolver.Resolve(config.Theme, readWindowsTheme));
         Text = "XivBackup"; ClientSize = new(1080, 760); MinimumSize = new(920, 720);
-        StartPosition = FormStartPosition.CenterScreen; Font = fonts.Body;
+        StartPosition = FormStartPosition.CenterScreen;
+        SuspendLayout();
+        BindFont(this, UiFontRole.Body);
         AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF((float)(96.0 / ZoomFactor), (float)(96.0 / ZoomFactor));
 
         shellLayout = Grid(3, 1); shellLayout.Dock = DockStyle.Fill; shellLayout.Padding = new(24, 16, 24, 16);
         shellLayout.ColumnStyles.Add(new(SizeType.Percent, 50));
@@ -80,8 +91,12 @@ internal sealed partial class MainForm : Form
         brand.RowStyles.Add(new(SizeType.Absolute, 26));
         brand.RowStyles.Add(new(SizeType.Percent, 100));
         header.Controls.Add(brand, 1, 0);
-        brand.Controls.Add(new Label { Text = "XivBackup", Font = fonts.Title, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 0);
-        brand.Controls.Add(new Label { Text = "Final Fantasy XIV backup workspace", Tag = "muted", Font = fonts.Caption, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 1);
+        var brandTitle = new Label { Text = "XivBackup", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+        BindFont(brandTitle, UiFontRole.Title);
+        brand.Controls.Add(brandTitle, 0, 0);
+        var brandSubtitle = new Label { Text = "Final Fantasy XIV backup workspace", Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+        BindFont(brandSubtitle, UiFontRole.Caption);
+        brand.Controls.Add(brandSubtitle, 0, 1);
         theme.TabIndex = 1;
         header.Controls.Add(theme, 3, 0);
         InitializeUpdateControls(header, rootLayout);
@@ -109,15 +124,17 @@ internal sealed partial class MainForm : Form
         leftSection.RowStyles.Add(new(SizeType.Absolute, 24));
         leftSection.RowStyles.Add(new(SizeType.Percent, 100));
         top.Controls.Add(leftSection, 0, 0);
-        leftSection.Controls.Add(new Label { Text = "Backup locations", Font = fonts.Section, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 0);
+        var leftHeading = new Label { Text = "Backup locations", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+        BindFont(leftHeading, UiFontRole.Section);
+        leftSection.Controls.Add(leftHeading, 0, 0);
         var leftBody = Grid(1, 4); leftBody.Tag = "surface"; leftBody.Dock = DockStyle.Fill; leftBody.Margin = Padding.Empty; leftBody.TabIndex = 0;
         leftBody.ColumnStyles.Add(new(SizeType.Percent, 100));
         for (int i = 0; i < 4; i++) leftBody.RowStyles.Add(new(SizeType.Percent, 25));
         leftSection.Controls.Add(leftBody, 0, 1);
-        PathRow(leftBody, 0, "Mods folder", mods, config.ModsDir, fonts);
-        PathRow(leftBody, 1, "XIVLauncher folder", launcher, config.XIVLauncherDir, fonts);
-        PathRow(leftBody, 2, "JustBackup folder", justBackup, config.JustBackupDir, fonts);
-        PathRow(leftBody, 3, "Archive override (once)", archive, "", fonts, true);
+        PathRow(leftBody, 0, "Mods folder", mods, config.ModsDir);
+        PathRow(leftBody, 1, "XIVLauncher folder", launcher, config.XIVLauncherDir);
+        PathRow(leftBody, 2, "JustBackup folder", justBackup, config.JustBackupDir);
+        PathRow(leftBody, 3, "Archive override (once)", archive, "", true);
         tips.SetToolTip(archive, "Optional one-off archive. Leave blank to use the newest archive.");
 
         var rightSection = Grid(1, 2); rightSection.Tag = "surface"; rightSection.Dock = DockStyle.Fill; rightSection.Margin = Padding.Empty; rightSection.Padding = new(16, 0, 0, 0); rightSection.TabIndex = 1;
@@ -125,16 +142,18 @@ internal sealed partial class MainForm : Form
         rightSection.RowStyles.Add(new(SizeType.Absolute, 24));
         rightSection.RowStyles.Add(new(SizeType.Percent, 100));
         top.Controls.Add(rightSection, 2, 0);
-        rightSection.Controls.Add(new Label { Text = "Backup contents", Font = fonts.Section, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 0);
+        var rightHeading = new Label { Text = "Backup contents", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+        BindFont(rightHeading, UiFontRole.Section);
+        rightSection.Controls.Add(rightHeading, 0, 0);
         var options = Grid(1, 5); options.Tag = "surface"; options.Dock = DockStyle.Fill; options.Margin = Padding.Empty; options.TabIndex = 0;
         options.ColumnStyles.Add(new(SizeType.Percent, 100));
         for (int i = 0; i < 5; i++) options.RowStyles.Add(new(SizeType.Percent, 20));
         rightSection.Controls.Add(options, 0, 1);
-        AddCheck(options, includeMods, 0, config.IncludeMods, fonts);
-        AddCheck(options, includeOrphans, 1, config.IncludeOrphans, fonts);
-        AddCheck(options, includePenumbra, 2, config.IncludePenumbra, fonts);
-        AddCheck(options, includeJustBackup, 3, config.IncludeJustBackup, fonts);
-        AddCheck(options, includeDalamud, 4, config.IncludeDalamud, fonts);
+        AddCheck(options, includeMods, 0, config.IncludeMods);
+        AddCheck(options, includeOrphans, 1, config.IncludeOrphans);
+        AddCheck(options, includePenumbra, 2, config.IncludePenumbra);
+        AddCheck(options, includeJustBackup, 3, config.IncludeJustBackup);
+        AddCheck(options, includeDalamud, 4, config.IncludeDalamud);
         includeMods.CheckedChanged += (_, _) => SyncOrphanOption();
         SyncOrphanOption();
 
@@ -146,16 +165,20 @@ internal sealed partial class MainForm : Form
         destination.ColumnStyles.Add(new(SizeType.Absolute, 116));
         destination.RowStyles.Add(new(SizeType.Percent, 100));
         workspaceLayout.Controls.Add(destination, 0, 2);
-        destination.Controls.Add(new Label { Text = "Output folder", Tag = "muted", Font = fonts.Caption, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 0);
-        var outputFrame = FieldFrame(output, "Output folder", fonts);
+        var outputLabel = new Label { Text = "Output folder", Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+        BindFont(outputLabel, UiFontRole.Caption);
+        destination.Controls.Add(outputLabel, 0, 0);
+        var outputFrame = FieldFrame(output, "Output folder");
         output.Text = config.OutputDir;
         outputFrame.Margin = new(8, 4, 0, 4);
         outputFrame.TabIndex = 0;
         destination.Controls.Add(outputFrame, 1, 0);
-        var outputBrowse = new ThemeButton { Text = "Browse", Icon = ButtonIcon.Folder, AccessibleName = "Browse Output folder", Font = fonts.BodyStrong, Dock = DockStyle.Fill, Margin = new(8, 4, 0, 4), TabIndex = 1 };
+        var outputBrowse = new ThemeButton { Text = "Browse", Icon = ButtonIcon.Folder, AccessibleName = "Browse Output folder", Dock = DockStyle.Fill, Margin = new(8, 4, 0, 4), TabIndex = 1 };
+        BindFont(outputBrowse, UiFontRole.BodyStrong);
         outputBrowse.Click += (_, _) => BrowseFor(output, file: false);
         destination.Controls.Add(outputBrowse, 2, 0);
-        openOutput.Font = fonts.BodyStrong; openOutput.AccessibleName = "Open Output"; openOutput.Margin = new(8, 4, 0, 4); openOutput.TabIndex = 2;
+        BindFont(openOutput, UiFontRole.BodyStrong);
+        openOutput.AccessibleName = "Open Output"; openOutput.Margin = new(8, 4, 0, 4); openOutput.TabIndex = 2;
         tips.SetToolTip(openOutput, "Open the output folder or select the last backup");
         destination.Controls.Add(openOutput, 3, 0);
 
@@ -173,7 +196,8 @@ internal sealed partial class MainForm : Form
         feedback.Controls.Add(statusMark, 0, 0); feedback.Controls.Add(status, 1, 0);
         feedback.Controls.Add(progress, 0, 1); feedback.SetColumnSpan(progress, 2);
         actions.Controls.Add(feedback, 0, 0);
-        run.Margin = new(16, 6, 0, 6); run.Font = fonts.BodyStrong; run.TabIndex = 0;
+        BindFont(run, UiFontRole.BodyStrong);
+        run.Margin = new(16, 6, 0, 6); run.TabIndex = 0;
         actions.Controls.Add(run, 1, 0);
 
         var activityPanel = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, TabIndex = 4 };
@@ -191,11 +215,15 @@ internal sealed partial class MainForm : Form
         activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 72));
         activityHeader.RowStyles.Add(new(SizeType.Percent, 100));
         activityLayout.Controls.Add(activityHeader, 0, 0);
-        activityHeader.Controls.Add(new Label { Text = "Activity log", Font = fonts.Section, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 0);
+        var activityHeading = new Label { Text = "Activity log", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+        BindFont(activityHeading, UiFontRole.Section);
+        activityHeader.Controls.Add(activityHeading, 0, 0);
         activityHeader.Controls.Add(activityHint, 1, 0);
-        openLog.Font = fonts.BodyStrong; openLog.AccessibleName = "Open Log"; openLog.Margin = new(4, 6, 4, 6); openLog.TabIndex = 0;
+        BindFont(openLog, UiFontRole.BodyStrong);
+        openLog.AccessibleName = "Open Log"; openLog.Margin = new(4, 6, 4, 6); openLog.TabIndex = 0;
         activityHeader.Controls.Add(openLog, 2, 0);
-        activityToggle.Font = fonts.BodyStrong; activityToggle.AccessibleName = "Show activity log"; activityToggle.Margin = new(4, 6, 4, 6); activityToggle.TabIndex = 1;
+        BindFont(activityToggle, UiFontRole.BodyStrong);
+        activityToggle.AccessibleName = "Show activity log"; activityToggle.Margin = new(4, 6, 4, 6); activityToggle.TabIndex = 1;
         activityHeader.Controls.Add(activityToggle, 3, 0);
         activityBody = Grid(1, 2); activityBody.Tag = "surface"; activityBody.Dock = DockStyle.Fill; activityBody.Margin = Padding.Empty; activityBody.TabIndex = 1;
         activityBody.ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -212,8 +240,8 @@ internal sealed partial class MainForm : Form
         logLayout.Controls.Add(log, 0, 0);
         logLayout.Controls.Add(new LogScrollBar(log) { Dock = DockStyle.Fill, Margin = Padding.Empty }, 1, 0);
 
-        status.Font = fonts.BodyStrong;
-        log.Font = fonts.Log;
+        BindFont(status, UiFontRole.BodyStrong);
+        BindFont(log, UiFontRole.Log);
         theme.Click += (_, _) => ToggleTheme();
         run.Click += async (_, _) => await RunBackup();
         openOutput.Click += (_, _) =>
@@ -239,52 +267,68 @@ internal sealed partial class MainForm : Form
         log.TextChanged += (_, _) => UpdateActivityHint();
         Resize += (_, _) => UpdateResponsiveLayout();
         FormClosing += OnClosing;
+        ResumeLayout(true);
         ApplyTheme();
         SetActivityExpanded(false);
         UpdateActivityRegion();
+        UpdateResponsiveLayout();
     }
 
     static TableLayoutPanel Grid(int cols, int rows) => new() { ColumnCount = cols, RowCount = rows, GrowStyle = TableLayoutPanelGrowStyle.FixedSize, Margin = Padding.Empty };
 
-    static RoundedSurface FieldFrame(TextBox box, string accessibleName, UiFonts fonts)
+    void BindFont(Control control, UiFontRole role)
+    {
+        fontBindings.Add((control, role));
+        control.Font = fonts.Get(role);
+    }
+
+    void ApplyFonts()
+    {
+        foreach (var (control, role) in fontBindings) control.Font = fonts.Get(role);
+    }
+
+    RoundedSurface FieldFrame(TextBox box, string accessibleName)
     {
         var frame = new RoundedSurface { Tag = "input", CornerRadius = 4, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new(8, 6, 8, 5) };
         box.AccessibleName = accessibleName;
         box.BorderStyle = BorderStyle.None;
         box.Dock = DockStyle.Fill;
         box.Margin = Padding.Empty;
-        box.Font = fonts.Path;
+        BindFont(box, UiFontRole.Path);
         frame.Controls.Add(box);
         box.GotFocus += (_, _) => { frame.Highlighted = true; frame.Invalidate(); };
         box.LostFocus += (_, _) => { frame.Highlighted = false; frame.Invalidate(); };
         return frame;
     }
 
-    static void PathRow(TableLayoutPanel grid, int row, string label, TextBox box, string value, UiFonts fonts, bool file = false)
+    void PathRow(TableLayoutPanel grid, int row, string label, TextBox box, string value, bool file = false)
     {
         var rowLayout = Grid(1, 2); rowLayout.Tag = "surface"; rowLayout.Anchor = AnchorStyles.Left | AnchorStyles.Right; rowLayout.Height = 46; rowLayout.Margin = Padding.Empty; rowLayout.TabIndex = row;
         rowLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
         rowLayout.RowStyles.Add(new(SizeType.Absolute, 16));
         rowLayout.RowStyles.Add(new(SizeType.Percent, 100));
         grid.Controls.Add(rowLayout, 0, row);
-        rowLayout.Controls.Add(new Label { Text = label, Tag = "muted", Font = fonts.Caption, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 0);
+        var rowLabel = new Label { Text = label, Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+        BindFont(rowLabel, UiFontRole.Caption);
+        rowLayout.Controls.Add(rowLabel, 0, 0);
         var fields = Grid(2, 1); fields.Tag = "surface"; fields.Dock = DockStyle.Fill; fields.Margin = Padding.Empty; fields.TabIndex = 0;
         fields.ColumnStyles.Add(new(SizeType.Percent, 100));
         fields.ColumnStyles.Add(new(SizeType.Absolute, 88));
         fields.RowStyles.Add(new(SizeType.Percent, 100));
         rowLayout.Controls.Add(fields, 0, 1);
-        var frame = FieldFrame(box, label, fonts);
+        var frame = FieldFrame(box, label);
         box.Text = value;
         fields.Controls.Add(frame, 0, 0);
-        var browse = new ThemeButton { Text = "Browse", Icon = ButtonIcon.Folder, AccessibleName = "Browse " + label, Font = fonts.BodyStrong, Dock = DockStyle.Fill, Margin = new(8, 0, 0, 0), TabIndex = 1 };
+        var browse = new ThemeButton { Text = "Browse", Icon = ButtonIcon.Folder, AccessibleName = "Browse " + label, Dock = DockStyle.Fill, Margin = new(8, 0, 0, 0), TabIndex = 1 };
+        BindFont(browse, UiFontRole.BodyStrong);
         browse.Click += (_, _) => BrowseFor(box, file);
         fields.Controls.Add(browse, 1, 0);
     }
 
-    static void AddCheck(TableLayoutPanel grid, OptionCheckBox box, int row, bool value, UiFonts fonts)
+    void AddCheck(TableLayoutPanel grid, OptionCheckBox box, int row, bool value)
     {
         box.Checked = value; box.Dock = DockStyle.Fill; box.Margin = new(0, 1, 0, 1); box.TabIndex = row;
-        box.Font = fonts.BodyStrong; box.AccessibleDescription = box.Detail;
+        BindFont(box, UiFontRole.BodyStrong); box.AccessibleDescription = box.Detail;
         grid.Controls.Add(box, 0, row);
     }
 
@@ -351,7 +395,7 @@ internal sealed partial class MainForm : Form
         int availableWidth = Math.Max(0, ClientSize.Width - shellLayout.Padding.Horizontal);
         shellLayout.ColumnStyles[1].Width = Math.Min(availableWidth, UiDrawing.Scale(this, UiLayout.MaxContentWidth));
         bool notice = updateRoot is not null && updateRoot.RowStyles[1].Height > 0;
-        var heights = UiLayout.CalculateHeights(ClientSize.Height, notice, activityExpanded, DeviceDpi / 96.0);
+        var heights = UiLayout.CalculateHeights(ClientSize.Height, notice, activityExpanded, UiLayout.ScaleFactor(DeviceDpi, ZoomPercent));
         rootLayout.RowStyles[2].Height = heights.WorkspaceRowHeight;
         rootLayout.RowStyles[4].Height = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + heights.LogBodyHeight;
         UpdateActivityRegion();
@@ -388,11 +432,44 @@ internal sealed partial class MainForm : Form
         try { var saved = ConfigStore.Load(dataDir); saved.Theme = config.Theme; ConfigStore.Save(dataDir, saved); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.AppendText($"[WARN] Cannot save theme: {ex.Message}\r\n"); }
     }
+    internal void SetZoomPercent(int percent)
+    {
+        int normalized = BackupConfig.NormalizeZoomPercent(percent);
+        if (normalized == zoomPercent) return;
+        int oldPercent = zoomPercent;
+        zoomPercent = normalized;
+        config.ZoomPercent = zoomPercent;
+        var oldFonts = fonts;
+        fonts = new UiFonts(ZoomFactor);
+        SuspendLayout();
+        try
+        {
+            ApplyFonts();
+            if (IsHandleCreated)
+            {
+                double ratio = zoomPercent / (double)oldPercent;
+                var state = WindowState;
+                AutoScaleDimensions = new SizeF((float)(DeviceDpi / ratio), (float)(DeviceDpi / ratio));
+                PerformAutoScale();
+                if (state == FormWindowState.Maximized) WindowState = state;
+            }
+        }
+        finally { ResumeLayout(true); }
+        oldFonts.Dispose();
+        UpdateResponsiveLayout();
+        Invalidate(true);
+        SaveZoom();
+    }
+    void SaveZoom()
+    {
+        try { var saved = ConfigStore.Load(dataDir); saved.ZoomPercent = zoomPercent; ConfigStore.Save(dataDir, saved); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.AppendText($"[WARN] Cannot save zoom: {ex.Message}\r\n"); }
+    }
     void SetStatus(string kind, string message) { statusKind = kind; status.Text = message; ThemeApplier.Status(status, statusMark, palette, kind); }
     BackupConfig ReadConfig() => new()
     {
         ModsDir = mods.Text.Trim(), XIVLauncherDir = launcher.Text.Trim(), JustBackupDir = justBackup.Text.Trim(),
-        OutputDir = output.Text.Trim(), LogDir = config.LogDir, Theme = config.Theme,
+        OutputDir = output.Text.Trim(), LogDir = config.LogDir, Theme = config.Theme, ZoomPercent = zoomPercent,
         IncludeMods = includeMods.Checked, IncludePenumbra = includePenumbra.Checked, IncludeOrphans = includeOrphans.Checked,
         IncludeJustBackup = includeJustBackup.Checked, IncludeDalamud = includeDalamud.Checked
     };

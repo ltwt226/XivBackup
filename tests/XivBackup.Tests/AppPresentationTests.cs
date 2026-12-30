@@ -126,6 +126,69 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task UiDrawingScaleFollowsDpiAndZoom()
+    {
+        Assert.Equal(15, UiDrawing.Scale(96, 10, 1.5));
+        Assert.Equal(8, UiDrawing.Scale(96, 10, 0.8));
+        Assert.Equal(16, UiDrawing.Scale(120, 10, 1.25));
+        Assert.Equal(15, UiDrawing.Scale(144, 10, 1.0));
+        return Task.CompletedTask;
+    }
+
+    public static Task MainFormUsesNormalizedZoomAndScale()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ZoomPercent = 150;
+        using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        Assert.Equal(150, form.ZoomPercent);
+        Assert.True(Math.Abs(form.ZoomFactor - 1.5) < 0.0001);
+        config.ZoomPercent = 110;
+        using var invalid = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        Assert.Equal(100, invalid.ZoomPercent);
+        Assert.Equal(100, config.ZoomPercent);
+        return Task.CompletedTask;
+    }
+
+    public static Task SetZoomPersistsOnlyZoomAndLeavesUnsavedEdits()
+    {
+        using var temp = new TempDirectory();
+        var initial = BackupConfig.Defaults(temp.Path);
+        initial.ModsDir = @"D:\SavedMods";
+        initial.Theme = "System";
+        ConfigStore.Save(temp.Path, initial);
+        var config = ConfigStore.Load(temp.Path);
+        using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var mods = (TextBox)typeof(MainForm).GetField("mods", flags)!.GetValue(form)!;
+        float beforePathFont = mods.Font.Size;
+        mods.Text = @"D:\UnsavedTyping";
+        form.SetZoomPercent(125);
+        Assert.Equal(125, form.ZoomPercent);
+        Assert.True(Math.Abs(form.ZoomFactor - 1.25) < 0.0001);
+        Assert.True(Math.Abs(mods.Font.Size / beforePathFont - 1.25f) < 0.01f);
+        var saved = ConfigStore.Load(temp.Path);
+        Assert.Equal(125, saved.ZoomPercent);
+        Assert.Equal("System", saved.Theme);
+        Assert.Equal(@"D:\SavedMods", saved.ModsDir);
+        var readConfig = (BackupConfig)typeof(MainForm).GetMethod("ReadConfig", flags)!.Invoke(form, null)!;
+        Assert.Equal(125, readConfig.ZoomPercent);
+        return Task.CompletedTask;
+    }
+
+    public static Task SetZoomNormalizesUnsupportedAndHandlesCurrent()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        form.SetZoomPercent(110);
+        Assert.Equal(100, form.ZoomPercent);
+        form.SetZoomPercent(125);
+        form.SetZoomPercent(125);
+        Assert.Equal(125, form.ZoomPercent);
+        Assert.Equal(125, ConfigStore.Load(temp.Path).ZoomPercent);
+        return Task.CompletedTask;
+    }
+
     public static Task ExpandedLogBodyFollowsHeightBudget()
     {
         Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(681, false, 1.0));
