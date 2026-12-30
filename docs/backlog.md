@@ -81,6 +81,12 @@ Candidate features discussed on 2026-12-30. Each entry is an idea, not an approv
 
 **Inspiration:** Windows 11 / Fluent 2 guidance (Segoe UI Variable and type ramp, 12px gutters, 4–8px geometry, Mica for long-lived windows; Microsoft Learn “Design Windows apps” / “Typography in Windows” / “Mica material”); Linear and Raycast for hairline surface ladders, compact density, single accent, and monospace metadata.
 
+## 7. UI motion and reduced-motion feedback
+
+**Status:** Implemented — see [the design](superpowers/specs/2026-12-30-ui-motion-design.md).
+
+**What:** Short, purposeful motion for view switches, activity panel expand/collapse, update notice, control hover/press/focus, dialog entrances, status changes and zoom flash; all of it snaps instantly when Windows animation effects are disabled.
+
 ## Considered but not selected
 
 - Scheduled/automatic backups plus a headless CLI (`--backup`, `--verify`; `BackupService` is UI-free and `BackupResult` already has 0/1/2 exit codes, while `LaunchOptions` only accepts `--data-dir`).

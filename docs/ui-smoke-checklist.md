@@ -93,6 +93,20 @@ Run `dotnet run --project tests/XivBackup.UiSmoke -- restore` (synthetic temp da
 - [ ] Confirm a successful restore updates `pluginConfigs\Penumbra.json`, `pluginConfigs\Penumbra\...` and/or `dalamudConfig.json` inside the temp launcher folder, preserves extra current files, creates `snapshots\restore-<timestamp>` with copied files and `snapshot.json`, and shows the snapshot path in the result. Confirm no `.xivbackup-restore-*.tmp` files remain.
 - [ ] Cancel a restore or force a write failure (for example a locked target on a synthetic temp file in a manual check) and confirm rollback restores overwritten files, removes newly added files, reports complete/incomplete rollback with the snapshot path, and still cleans temps.
 
+## UI motion
+
+Run `dotnet run --project tests/XivBackup.UiSmoke -- motion` and also run a normal scenario for dialog checks. Test once with Windows **Settings → Accessibility → Visual effects → Animation effects** on and once off.
+
+- [ ] With animations on, confirm the update notice slides into place on launch in about 200 ms without clipping the workspace or activity panel; if an update notice has to hide, it collapses faster than it appeared.
+- [ ] Expand **Show** and switch between **Recent backups** and **Activity log** while expanded: confirm a ~200 ms crossfade with a subtle directional slide and smooth panel height change, the header/hint/actions update immediately, and rapid repeated switching never leaves a stale overlay or stuck row height.
+- [ ] Toggle **Show**/**Hide** mid-animation and confirm the motion reverses from its current height without jumping; the activity body hides only after collapse finishes. Repeat at minimum size and 150% zoom.
+- [ ] Hover, press and Tab through buttons, option checkboxes, path fields and the View menu in both themes: hover/press/focus transitions are subtle (~100–140 ms), focus rings stay visible at full strength, disabled controls show no motion, and pressing a button shifts its label at most 1 logical pixel.
+- [ ] Change zoom in the View menu and confirm the view snaps instantly with a brief accent outline flash on the View button; text must not appear to tween or blur.
+- [ ] Run a synthetic backup (or verify a backup in Recent backups) and confirm the status dot plays one short pulse when the status becomes Success, Warnings or Failed and then stops; the progress bar remains the only continuous animation.
+- [ ] Open **Compare / Restore** and an encrypted-backup password prompt: both dialogs fade in and settle upward over ~170 ms, retain focus in the expected field/button, and remain usable immediately.
+- [ ] With Windows **Animation effects** turned off, confirm every surface above changes instantly with no visible fade, slide, pulse or slide/flash, dialogs open at full opacity/position, and all existing layouts/tests still behave the same.
+- [ ] Check reduced motion with the View menu open, with the activity panel toggling, and with rapid view switches; confirm no unhandled exception, stuck overlay, or focus loss.
+
 ## Encrypted backups
 
 Run `dotnet run --project tests/XivBackup.UiSmoke -- encrypted` (synthetic password `xivbackup-smoke-pass` for the pre-created backup) and also test a normal synthetic workspace with a temporary `--data-dir`. Never use live FFXIV/mod folders.

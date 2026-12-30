@@ -86,6 +86,16 @@ The update checker requests the latest stable release from the public GitHub rep
 
 For simulated Windows UI checks, run `dotnet run --project tests/XivBackup.UiSmoke` and choose a scenario. You can also pass a scenario after `--`, such as `-- slow`. The launcher uses temporary synthetic inputs and a fake installer launcher. The `backup` scenario delays ZIP verification for 15 seconds to make the active-backup state visible. The `history` scenario opens Recent backups mode with synthetic new, warning, legacy, encrypted and corrupt backups in a temporary output folder. The `encrypted` scenario enables **Encrypt backup** and opens Recent backups mode with a synthetic encrypted backup (password `xivbackup-smoke-pass`). The `restore` scenario opens the Compare / Restore dialog prefilled with a synthetic backup ZIP containing mod manifest, Penumbra and Dalamud files and synthetic current mods/collections in temporary folders.
 
+## UI motion
+
+Motion lives in `src/XivBackup.App/UiMotion.cs` and `UiMotionOverlay.cs`. `UiMotion` defines the shared duration/easing tokens, color interpolation, a single 15 ms ticker and `AnimationsEnabled`, which reads the Windows **Animation effects** setting through `SystemParametersInfo(SPI_GETCLIENTAREAANIMATION)`. When that setting is off (or the owning control is hidden, not handled or disposed), every animation snaps to its final value synchronously.
+
+- View switches between Activity log and Recent backups use a click-through snapshot overlay (`UiMotionOverlay`) plus a row-height transition; the overlay is mouse-transparent and never takes focus. Rapid toggles, resizing, zoom changes and form dispose cancel and clean up the overlay and its bitmaps.
+- Activity panel expand/collapse and the update notice animate `MainForm` row heights; `UpdateResponsiveLayout` remains the immediate snap path. The zoom menu still snaps instantly (only the View button flashes briefly) and theme switching stays instant.
+- Dialog entrance, status-dot pulses and control hover/press/focus transitions use owner-scoped tracks that cancel automatically when the owner is disposed. `UiMotion.AnimationsEnabledOverride` is internal for deterministic tests; leave it `null` in app code.
+
+Tests live in `tests/XivBackup.Tests/MotionTests.cs`; the `motion` UI smoke scenario (`dotnet run --project tests/XivBackup.UiSmoke -- motion`) seeds synthetic history and disables JustBackup so view, panel, banner, dialog and status motion can be inspected manually.
+
 ## Display scaling
 
 The app uses Per-Monitor V2 DPI awareness through `ApplicationHighDpiMode` in `src/XivBackup.App/XivBackup.App.csproj`. The form uses `AutoScaleMode.Dpi` so fixed layout metrics scale consistently with point-sized fonts across displays. Custom-drawn controls size pens, corner radii and hit areas from `DeviceDpi` with `UiDrawing.Scale`; new drawing code should do the same so it stays sharp when the window moves between displays with different scaling. The UI smoke launcher uses the same DPI mode.
