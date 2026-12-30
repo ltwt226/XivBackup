@@ -17,6 +17,7 @@ internal sealed class ThemeProgressBar : Control
 
     public ThemeProgressBar()
     {
+        TabStop = false;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         AccessibleRole = AccessibleRole.ProgressBar;
         timer.Tick += (_, _) => { step = (step + 1) % 100; Invalidate(); };

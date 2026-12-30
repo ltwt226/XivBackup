@@ -84,7 +84,7 @@ internal sealed class RoundedSurface : Panel
 internal sealed class BrandMark : Control
 {
     Color accent, ink;
-    public BrandMark() => SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    public BrandMark() { TabStop = false; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); }
     public void ApplyPalette(ThemePalette p) { accent = p["Accent"]; ink = p["PrimaryText"]; Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -170,7 +170,7 @@ internal sealed class OptionCheckBox : CheckBox
 internal sealed class StatusMark : Control
 {
     Color color;
-    public StatusMark() => SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    public StatusMark() { TabStop = false; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); }
     public void SetColor(Color value) { color = value; Invalidate(); }
     protected override void OnPaint(PaintEventArgs e)
     {
