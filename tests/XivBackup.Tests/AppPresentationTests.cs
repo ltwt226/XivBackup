@@ -957,7 +957,7 @@ internal static class AppPresentationTests
                     Check(titleHeight >= titleNeed && detailHeight >= detailNeed,
                         $"zoom {zoom} {name} height {option.Height}, title {titleHeight}/{titleNeed}, detail {detailHeight}/{detailNeed}");
                 }
-                foreach (string name in new[] { "verifyBackup", "openReport", "decryptBackup", "revealBackup", "deleteBackup", "cleanUpBackups" })
+                foreach (string name in new[] { "verifyBackup", "openReport", "decryptBackup", "revealBackup", "deleteBackup", "cleanUpBackups", "compareRestore" })
                 {
                     var button = Field<ThemeButton>(name);
                     int text = TextRenderer.MeasureText(button.Text, button.Font).Width;

@@ -19,8 +19,8 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         string? scenario = args.FirstOrDefault() ?? ChooseScenario();
         if (scenario is null) return;
-        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom" or "history" or "encrypted"))
-            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark, zoom, history or encrypted.");
+        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom" or "history" or "encrypted" or "restore"))
+            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark, zoom, history, encrypted or restore.");
         var directory = Directory.CreateTempSubdirectory("XivBackupUiSmoke-");
         try
         {
@@ -41,6 +41,7 @@ internal static class Program
                 CreateEncryptedBackup(config.OutputDir, "FFXIV-Backup-2026-12-30_120000.zip");
             }
             if (scenario == "history") CreateHistory(config.OutputDir);
+            string? restoreBackup = scenario == "restore" ? CreateRestoreBackup(config) : null;
             var service = new BackupService(writer: scenario == "backup" ? new VerifiedZipWriter(verifier: new DelayedVerifier()) : null);
             using var form = new MainForm(config, service, directory.FullName,
                 new UpdateChecker(client), new Version(1, 0, 0, 0), path =>
@@ -53,6 +54,7 @@ internal static class Program
             if (scenario == "minimum") form.Size = form.MinimumSize;
             if (scenario == "zoom") form.Size = form.MinimumSize;
             if (scenario is "history" or "encrypted") form.Shown += (_, _) => form.ShowRecentBackups();
+            if (scenario == "restore") form.Shown += (_, _) => form.ShowCompareRestoreDialog(restoreBackup);
             Application.Run(form);
         }
         finally { directory.Delete(recursive: true); }
@@ -99,6 +101,40 @@ internal static class Program
         File.WriteAllText(Path.Combine(outputDir, "notes.txt"), "notes");
     }
 
+    static string CreateRestoreBackup(BackupConfig config)
+    {
+        string collections = Path.Combine(config.XIVLauncherDir, "pluginConfigs", "Penumbra", "collections");
+        Directory.CreateDirectory(collections);
+        File.WriteAllText(Path.Combine(collections, "default.json"),
+            """{"Name":"Default","Settings":{"Test":{"Enabled":false,"Priority":0},"AddedMod":{"Enabled":true,"Priority":5},"ExactNew":{"Enabled":true,"Priority":2}}}""");
+        File.WriteAllText(Path.Combine(config.XIVLauncherDir, "pluginConfigs", "Penumbra.json"), """{"current":true}""");
+        Directory.CreateDirectory(Path.Combine(config.ModsDir, "AddedMod"));
+        File.WriteAllText(Path.Combine(config.ModsDir, "AddedMod", "meta.json"), """{"Name":"Added Mod","Author":"Author","Version":"1.0"}""");
+        Directory.CreateDirectory(Path.Combine(config.ModsDir, "ExactNew"));
+        File.WriteAllText(Path.Combine(config.ModsDir, "ExactNew", "meta.json"), """{"Name":"Exact Mod","Author":"Author","Version":"1.0"}""");
+        Directory.CreateDirectory(Path.Combine(config.ModsDir, "PossibleNew"));
+        File.WriteAllText(Path.Combine(config.ModsDir, "PossibleNew", "meta.json"), """{"Name":"Possible Mod","Author":"Author","Version":"2.0","Website":"https://example.com"}""");
+        File.WriteAllText(Path.Combine(config.ModsDir, "Test", "meta.json"), """{"Name":"Test Mod","Author":"Author","Version":"2.0"}""");
+        var inventory = new Inventory(
+        [
+            new("Test", "Test Mod", "Author", "1.0", "", "", [new("Default", true, 10)], "OK", ""),
+            new("OldMod", "Old Mod", "Author", "1.0", "", "", [new("Default", true, 1)], "OK", ""),
+            new("ExactOld", "Exact Mod", "Author", "1.0", "", "", [], "OK", ""),
+            new("PossibleOld", "Possible Mod", "Author", "1.0", "", "https://example.com", [], "OK", "")
+        ], [], 4, 0);
+        string manifest = ManifestRenderer.Json(inventory, new DateTime(2026, 12, 29, 9, 10, 0), false);
+        Directory.CreateDirectory(config.OutputDir);
+        string path = Path.Combine(config.OutputDir, "FFXIV-Backup-2026-12-29_091000.zip");
+        new VerifiedZipWriter().WriteAsync(path,
+        [
+            new("manifest/mods.json", Content: Encoding.UTF8.GetBytes(manifest), Required: true),
+            new("penumbra/Penumbra.json", Content: Encoding.UTF8.GetBytes("""{"backup":true}"""), Required: true),
+            new("penumbra/Penumbra/collections/default.json", Content: Encoding.UTF8.GetBytes("""{"Name":"Default","Settings":{"Test":{"Enabled":true,"Priority":10}}}"""), Required: true),
+            new("dalamud/dalamudConfig.json", Content: Encoding.UTF8.GetBytes("""{"backup":true}"""), Required: true)
+        ], _ => SyntheticReport(new DateTime(2026, 12, 29, 9, 10, 0), 0, 0), default).GetAwaiter().GetResult();
+        return path;
+    }
+
     sealed class DelayedVerifier : IZipVerifier
     {
         public async Task VerifyAsync(string path, IReadOnlyList<EntryDigest> expected, CancellationToken token)
@@ -114,7 +150,7 @@ internal static class Program
             StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false };
         var choices = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 16, Top = 38, Width = 308 };
-        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom", "history", "encrypted"]);
+        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom", "history", "encrypted", "restore"]);
         choices.SelectedIndex = 0;
         var start = new Button { Text = "Start", DialogResult = DialogResult.OK, Left = 234, Top = 80, Width = 90 };
         form.Controls.Add(new Label { Text = "Simulated release scenario", Left = 16, Top = 14, AutoSize = true });
@@ -129,7 +165,7 @@ internal static class Program
             if (request.RequestUri!.Host == "api.github.com")
             {
                 if (scenario == "offline") throw new HttpRequestException("Simulated offline response.");
-                string tag = scenario is "current" or "history" ? "v1.0.0" : "v1.2.0";
+                string tag = scenario is "current" or "history" or "restore" ? "v1.0.0" : "v1.2.0";
                 string page = $"https://github.com/ltwt226/XivBackup/releases/tag/{tag}";
                 var releaseBytes = new byte[scenario == "slow" ? 1024 * 1024 : 32];
                 string digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(releaseBytes));

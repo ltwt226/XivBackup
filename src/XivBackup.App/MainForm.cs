@@ -633,10 +633,10 @@ internal sealed partial class MainForm : Form
         { MessageBox.Show(this, ex.Message, "XivBackup", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 
-    void ShowCompareRestoreDialog()
+    internal void ShowCompareRestoreDialog(string? initialBackupPath = null)
     {
         if (active is not null || installFlow || closing) return;
-        string? initial = recentBackupsMode ? backupList.SelectedPath : null;
+        string? initial = initialBackupPath ?? (recentBackupsMode ? backupList.SelectedPath : null);
         using var dialog = new CompareRestoreDialog(palette, fonts, ZoomFactor, mods.Text.Trim(), launcher.Text.Trim(),
             output.Text.Trim(), dataDir, initial);
         dialog.ShowDialog(this);
