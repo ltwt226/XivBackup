@@ -33,6 +33,8 @@ internal static class Program
             ("Compare formatter shows sections and empty states", CompareUiTests.FormatterShowsAllComparisonSectionsAndEmptyStates),
             ("Compare formatter shows restore outcome and rollback", CompareUiTests.FormatterShowsRestoreOutcomeAndRollback),
             ("Compare open helper prompts retries and handles cancel", CompareUiTests.OpenArchiveAsyncPromptsRetriesAndHandlesCancel),
+            ("Compare restore dialog is themed scaled and accessible", CompareUiTests.CompareRestoreDialogIsThemedScaledAndAccessible),
+            ("Main form compare restore button is configured and fits", CompareUiTests.MainFormCompareRestoreButtonConfiguredAndFits),
             ("Newer releases respect version boundaries", UpdateCheckerTests.NewerReleaseAndVersionBoundaries),
             ("Installer digest is parsed and normalized", UpdateCheckerTests.InstallerDigestIsParsedAndNormalized),
             ("Missing or malformed digest offers release only", UpdateCheckerTests.MissingOrMalformedDigestOffersReleaseOnly),

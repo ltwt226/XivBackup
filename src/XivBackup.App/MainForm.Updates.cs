@@ -131,6 +131,7 @@ internal sealed partial class MainForm
         checkUpdates.Enabled = updateWork is null && !closing;
         updateAction.Enabled = !closing && (installFlow || (updateWork is null && (active is null || availableUpdate?.InstallerUrl is null)));
         run.Enabled = active is null && !installFlow && !closing;
+        compareRestore.Enabled = active is null && !installFlow && !closing;
     }
 
     void OnUpdateAction()

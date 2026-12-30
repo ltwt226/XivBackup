@@ -14,7 +14,8 @@ internal static class CompareRestoreFlow
             token.ThrowIfCancellationRequested();
             try
             {
-                return await BackupArchiveReader.OpenAsync(path, password, token);
+                string? attemptPassword = password;
+                return await Task.Run(() => BackupArchiveReader.OpenAsync(path, attemptPassword, token), token);
             }
             catch (BackupPasswordRequiredException)
             {

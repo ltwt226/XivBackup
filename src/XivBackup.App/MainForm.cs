@@ -29,6 +29,7 @@ internal sealed partial class MainForm : Form
     readonly ThemeButton viewZoom = new() { Dock = DockStyle.Fill, Margin = new(0, 8, 8, 8) };
     readonly ViewZoomMenu zoomMenu;
     readonly ThemeButton run = new() { Text = "Create Backup", Tag = "primary", Icon = ButtonIcon.Backup, Dock = DockStyle.Fill };
+    readonly ThemeButton compareRestore = new() { Text = "Compare / Restore", Dock = DockStyle.Fill, AccessibleName = "Compare and restore from a backup" };
     readonly ThemeButton openOutput = new() { Text = "Open Output", Dock = DockStyle.Fill };
     readonly ThemeButton openLog = new() { Text = "Open Log", Dock = DockStyle.Fill, Enabled = false };
     readonly Label status = new() { Text = "Ready to back up.", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, LiveSetting = AutomationLiveSetting.Polite };
@@ -213,8 +214,9 @@ internal sealed partial class MainForm : Form
         tips.SetToolTip(openOutput, "Open the output folder or select the last backup");
         destination.Controls.Add(openOutput, 3, 0);
 
-        var actions = Grid(2, 1); actions.Dock = DockStyle.Fill; actions.Margin = new(0, 0, 0, 12); actions.TabIndex = 3;
+        var actions = Grid(3, 1); actions.Dock = DockStyle.Fill; actions.Margin = new(0, 0, 0, 12); actions.TabIndex = 3;
         actions.ColumnStyles.Add(new(SizeType.Percent, 100));
+        actions.ColumnStyles.Add(new(SizeType.Absolute, 176));
         actions.ColumnStyles.Add(new(SizeType.Absolute, 156));
         actions.RowStyles.Add(new(SizeType.Percent, 100));
         rootLayout.Controls.Add(actions, 0, 3);
@@ -227,9 +229,13 @@ internal sealed partial class MainForm : Form
         feedback.Controls.Add(statusMark, 0, 0); feedback.Controls.Add(status, 1, 0);
         feedback.Controls.Add(progress, 0, 1); feedback.SetColumnSpan(progress, 2);
         actions.Controls.Add(feedback, 0, 0);
+        BindFont(compareRestore, UiFontRole.BodyStrong);
+        compareRestore.Margin = new(16, 6, 0, 6); compareRestore.TabIndex = 0;
+        tips.SetToolTip(compareRestore, "Compare a backup ZIP with the current mods and restore Penumbra or Dalamud settings");
+        actions.Controls.Add(compareRestore, 1, 0);
         BindFont(run, UiFontRole.BodyStrong);
-        run.Margin = new(16, 6, 0, 6); run.TabIndex = 0;
-        actions.Controls.Add(run, 1, 0);
+        run.Margin = new(8, 6, 0, 6); run.TabIndex = 1;
+        actions.Controls.Add(run, 2, 0);
 
         var activityPanel = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, TabIndex = 4 };
         rootLayout.Controls.Add(activityPanel, 0, 4);
@@ -281,6 +287,7 @@ internal sealed partial class MainForm : Form
         BindFont(log, UiFontRole.Log);
         theme.Click += (_, _) => ToggleTheme();
         run.Click += async (_, _) => await RunBackup();
+        compareRestore.Click += (_, _) => ShowCompareRestoreDialog();
         openOutput.Click += (_, _) =>
         {
             if (File.Exists(lastZip))
@@ -624,5 +631,14 @@ internal sealed partial class MainForm : Form
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
         { MessageBox.Show(this, ex.Message, "XivBackup", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    }
+
+    void ShowCompareRestoreDialog()
+    {
+        if (active is not null || installFlow || closing) return;
+        string? initial = recentBackupsMode ? backupList.SelectedPath : null;
+        using var dialog = new CompareRestoreDialog(palette, fonts, ZoomFactor, mods.Text.Trim(), launcher.Text.Trim(),
+            output.Text.Trim(), dataDir, initial);
+        dialog.ShowDialog(this);
     }
 }

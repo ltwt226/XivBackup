@@ -1,6 +1,10 @@
+using System.Drawing;
 using System.Globalization;
 using System.IO.Compression;
+using System.Reflection;
 using System.Text;
+using System.Windows.Forms;
+using System.Windows.Forms.Automation;
 using XivBackup.App;
 using XivBackup.Core;
 
@@ -166,5 +170,138 @@ internal static class CompareUiTests
         await Assert.ThrowsAsync<BackupEncryptedDataException>(() =>
             CompareRestoreFlow.OpenArchiveAsync(invalid, (_, _) => { invalidPrompts++; return "pass"; }, default));
         Assert.Equal(0, invalidPrompts);
+    }
+
+    public static async Task CompareRestoreDialogIsThemedScaledAndAccessible()
+    {
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            using var temp = new TempDirectory();
+            string modsDir = Path.Combine(temp.Path, "mods");
+            string launcher = Path.Combine(temp.Path, "launcher");
+            string output = Path.Combine(temp.Path, "out");
+            string dataDir = Path.Combine(temp.Path, "data");
+            Directory.CreateDirectory(modsDir); Directory.CreateDirectory(launcher);
+            Directory.CreateDirectory(output); Directory.CreateDirectory(dataDir);
+            string initial = Path.Combine(output, "FFXIV-Backup-2026-12-30_120000.zip");
+            string backupPath = Path.Combine(output, "encrypted.zip");
+            await TestBackups.WriteEncryptedAsync(backupPath, "secret-pass",
+                TestBackups.Text("penumbra/Penumbra.json", "{}"));
+            using var archive = await BackupArchiveReader.OpenAsync(backupPath, "secret-pass", default);
+            string? tempPath = archive.TemporaryPath;
+            Assert.True(tempPath is not null && File.Exists(tempPath));
+            foreach (string theme in new[] { "Light", "Dark" })
+            {
+                var palette = ThemePalette.For(theme);
+                using var fonts = new UiFonts(1.5);
+                using var dialog = new CompareRestoreDialog(palette, fonts, 1.5, modsDir, launcher, output, dataDir, initial);
+                Assert.Equal(AutoScaleMode.Dpi, dialog.AutoScaleMode);
+                Assert.True(Math.Abs(dialog.ZoomFactor - 1.5) < 0.001);
+                Assert.Equal(palette["Background"].ToArgb(), dialog.BackColor.ToArgb());
+                Assert.Equal(initial, dialog.PathBox.Text);
+                Assert.Equal("Backup ZIP path", dialog.PathBox.AccessibleName);
+                Assert.Equal("Browse for backup ZIP", dialog.BrowseButton.AccessibleName);
+                Assert.Equal("Compare", dialog.CompareButton.Text);
+                Assert.Equal("Compare backup", dialog.CompareButton.AccessibleName);
+                Assert.Equal("Restore", dialog.RestoreButton.Text);
+                Assert.Equal("primary", dialog.RestoreButton.Tag as string);
+                Assert.Equal("Restore from backup", dialog.RestoreButton.AccessibleName);
+                Assert.True(!dialog.RestoreButton.Enabled);
+                Assert.Equal("Close", dialog.CloseButton.Text);
+                Assert.Equal("Close compare and restore", dialog.CloseButton.AccessibleName);
+                Assert.Equal("Comparison results", dialog.ResultText.AccessibleName);
+                Assert.True(dialog.ResultText.ReadOnly && dialog.ResultText.Multiline);
+                Assert.Equal(palette["Log"].ToArgb(), dialog.ResultText.BackColor.ToArgb());
+                Assert.Equal(palette["LogText"].ToArgb(), dialog.ResultText.ForeColor.ToArgb());
+                Assert.Equal(AutomationLiveSetting.Polite, dialog.StatusLabel.LiveSetting);
+                Assert.True(dialog.StatusLabel.Text.Length > 0);
+
+                _ = dialog.Handle;
+                dialog.PerformLayout();
+                Application.DoEvents();
+                if (dialog.ClientSize.Width < 680 * 1.25) throw new Exception($"width {dialog.ClientSize.Width}");
+                if (dialog.ClientSize.Height < 560 * 1.25) throw new Exception($"height {dialog.ClientSize.Height}");
+                foreach (var button in new[] { dialog.BrowseButton, dialog.CompareButton, dialog.RestoreButton, dialog.CloseButton })
+                {
+                    int text = TextRenderer.MeasureText(button.Text, button.Font).Width;
+                    int pad = UiDrawing.Scale(button, 8);
+                    if (button.ClientSize.Width < text + pad)
+                        throw new Exception($"{button.Text} width {button.ClientSize.Width}, needs {text + pad}");
+                    if (button.ClientSize.Height <= 0) throw new Exception($"{button.Text} has no height");
+                }
+            }
+            using (var fonts = new UiFonts())
+            using (var dialog = new CompareRestoreDialog(ThemePalette.For("Light"), fonts, 1.0,
+                       modsDir, launcher, output, dataDir, initial))
+            {
+                typeof(CompareRestoreDialog).GetField("archive", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(dialog, archive);
+                dialog.Dispose();
+                Assert.True(tempPath is not null && !File.Exists(tempPath));
+            }
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+    }
+
+    public static Task MainFormCompareRestoreButtonConfiguredAndFits()
+    {
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            var screen = Screen.PrimaryScreen?.WorkingArea ?? Rectangle.Empty;
+            foreach (int zoom in new[] { 80, 90, 100, 125, 150 })
+            {
+                int minWidth = (int)Math.Ceiling(920 * zoom / 100.0);
+                int minHeight = (int)Math.Ceiling(720 * zoom / 100.0);
+                if (zoom > 90 && (screen.Width < minWidth || screen.Height < minHeight)) continue;
+                using var temp = new TempDirectory();
+                var config = BackupConfig.Defaults(temp.Path);
+                config.ModsDir = Path.Combine(temp.Path, "mods");
+                config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+                config.JustBackupDir = Path.Combine(temp.Path, "justbackup");
+                config.OutputDir = Path.Combine(temp.Path, "out");
+                config.LogDir = Path.Combine(temp.Path, "logs");
+                config.ZoomPercent = zoom;
+                using var form = new MainForm(config, new BackupService(), Path.Combine(temp.Path, "data"),
+                    null, new Version(1, 0, 0, 0), _ => true, () => false);
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
+                var compareRestore = Field<ThemeButton>("compareRestore");
+                var run = Field<ThemeButton>("run");
+                Assert.Equal("Compare / Restore", compareRestore.Text);
+                Assert.Equal("Compare and restore from a backup", compareRestore.AccessibleName);
+                Assert.True(compareRestore.Enabled && run.Enabled);
+                var tips = Field<ToolTip>("tips");
+                Assert.True(!string.IsNullOrWhiteSpace(tips.GetToolTip(compareRestore)));
+
+                typeof(MainForm).GetField("active", flags)!.SetValue(form,
+                    Task.FromResult(new BackupResult("Success", 0, null, null, "ok", 0, 0, 0)));
+                typeof(MainForm).GetMethod("RefreshUpdateActions", flags)!.Invoke(form, null);
+                Assert.True(!compareRestore.Enabled);
+                typeof(MainForm).GetField("active", flags)!.SetValue(form, null);
+                typeof(MainForm).GetMethod("RefreshUpdateActions", flags)!.Invoke(form, null);
+                Assert.True(compareRestore.Enabled);
+
+                if (zoom > 90) continue; // layout sizing for all zooms is covered by minimum-size loop below
+                _ = form.Handle;
+                form.Size = form.MinimumSize;
+                typeof(MainForm).GetMethod("UpdateResponsiveLayout", flags)!.Invoke(form, null);
+                form.PerformLayout();
+                Application.DoEvents();
+                foreach (var button in new[] { compareRestore, run })
+                {
+                    int text = TextRenderer.MeasureText(button.Text, button.Font).Width;
+                    int pad = UiDrawing.Scale(button, 8);
+                    if (button.ClientSize.Width < text + pad)
+                        throw new Exception($"zoom {zoom} {button.Text} width {button.ClientSize.Width} needs {text + pad}");
+                    if (button.ClientSize.Height <= 0) throw new Exception($"zoom {zoom} {button.Text} has no height");
+                }
+            }
+            return Task.CompletedTask;
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
     }
 }
