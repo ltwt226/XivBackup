@@ -25,7 +25,7 @@ On 64-bit Windows with the .NET 10 SDK, run the following from the repository ro
 dotnet build installer/XivBackup.Installer.csproj -c Release -t:BuildInstaller
 ```
 
-The build restores the pinned Inno Setup compiler from NuGet, publishes a self-contained app and writes `artifacts/installer/XivBackup-Setup-win-x64.exe`. The generated `artifacts` directory can be removed between builds. Inno Setup is free for non-commercial use and requires a license for commercial use. See the [Inno Setup licensing page](https://jrsoftware.org/inno-setup/purchase).
+The build restores the pinned Inno Setup compiler from NuGet, publishes a self-contained single-file app and writes `artifacts/installer/XivBackup-Setup-win-x64.exe`. The install folder holds only `XivBackup.exe` plus the marker and uninstaller files. The generated `artifacts` directory can be removed between builds. Inno Setup is free for non-commercial use and requires a license for commercial use. See the [Inno Setup licensing page](https://jrsoftware.org/inno-setup/purchase).
 
 The installer installs for the current user without administrator access. Its marker file makes the app use `%LOCALAPPDATA%\XivBackup` for settings, logs and default output. Portable builds retain their existing behavior. Uninstalling removes the program and shortcuts while preserving user data.
 
