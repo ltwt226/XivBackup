@@ -14,7 +14,21 @@ public static class BackupFormat
 public static class ZipHashing
 {
     public static async Task<string> Sha256Async(Stream stream, CancellationToken token) =>
-        Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
+        (await Sha256AndLengthAsync(stream, token)).Sha256;
+
+    public static async Task<(long Length, string Sha256)> Sha256AndLengthAsync(Stream stream, CancellationToken token)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[65536];
+        long length = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer.AsMemory(), token)) != 0)
+        {
+            hash.AppendData(buffer, 0, read);
+            length += read;
+        }
+        return (length, Convert.ToHexStringLower(hash.GetHashAndReset()));
+    }
 }
 
 public static class ChecksumManifest
