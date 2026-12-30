@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace XivBackup.App;
 
 internal sealed class ThemeProgressBar : Control
@@ -8,12 +10,23 @@ internal sealed class ThemeProgressBar : Control
     double? fraction;
     int step;
     public bool Running => running;
+    internal string AccessibleValue => complete ? "100%" : fraction is double value
+        ? ((int)Math.Round(value * 100, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture) + "%"
+        : running ? "In progress" : "0%";
 
     public ThemeProgressBar()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         AccessibleRole = AccessibleRole.ProgressBar;
         timer.Tick += (_, _) => { step = (step + 1) % 100; Invalidate(); };
+    }
+
+    protected override AccessibleObject CreateAccessibilityInstance() => new ProgressAccessibleObject(this);
+
+    sealed class ProgressAccessibleObject(ThemeProgressBar owner) : ControlAccessibleObject(owner)
+    {
+        public override AccessibleRole Role => AccessibleRole.ProgressBar;
+        public override string? Value { get => owner.AccessibleValue; set { } }
     }
 
     public void ApplyPalette(ThemePalette palette)

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Windows.Forms.Automation;
 using XivBackup.Core;
 
 namespace XivBackup.App;
@@ -18,9 +19,9 @@ internal sealed partial class MainForm : Form
     readonly ThemeButton run = new() { Text = "Create Backup", Tag = "primary", Icon = ButtonIcon.Backup, Dock = DockStyle.Fill };
     readonly ThemeButton openOutput = new() { Text = "Open Output", Dock = DockStyle.Fill };
     readonly ThemeButton openLog = new() { Text = "Open Log", Dock = DockStyle.Fill, Enabled = false };
-    readonly Label status = new() { Text = "Ready to back up.", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Font = new("Segoe UI Semibold", 10) };
+    readonly Label status = new() { Text = "Ready to back up.", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, LiveSetting = AutomationLiveSetting.Polite, Font = new("Segoe UI Semibold", 10) };
     readonly StatusMark statusMark = new() { Dock = DockStyle.Fill };
-    readonly ThemeProgressBar progress = new() { Dock = DockStyle.Fill, Height = 6 };
+    readonly ThemeProgressBar progress = new() { Dock = DockStyle.Fill, Height = 6, AccessibleName = "Backup progress" };
     readonly ThemedLogTextBox log = new() { Tag = "log", AccessibleName = "Activity log output", BorderStyle = BorderStyle.None, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.None, Dock = DockStyle.Fill, Font = new("Consolas", 9) };
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;

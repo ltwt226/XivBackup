@@ -2,6 +2,7 @@ namespace XivBackup.Tests;
 
 internal static class Program
 {
+    [STAThread]
     static async Task<int> Main()
     {
         var tests = new (string Name, Func<Task> Run)[]
@@ -58,6 +59,8 @@ internal static class Program
             ("Blank launcher avoids relative Dalamud config reads", BackupTests.BlankLauncherDoesNotReadRelativeDalamudConfig),
             ("Canceled run carries log path", BackupTests.CanceledRunCarriesLogPath),
             ("Invalid data failure returns result and log", BackupTests.InvalidDataFailureReturnsResultAndLog),
+            ("Palette input borders meet contrast", AppPresentationTests.PaletteInputBordersMeetContrast),
+            ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
