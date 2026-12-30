@@ -5,7 +5,7 @@ namespace XivBackup.App;
 
 internal sealed partial class MainForm
 {
-    readonly ThemeButton checkUpdates = new() { Text = "Check updates", Anchor = AnchorStyles.Right, Size = new(142, 38), Margin = new(0, 0, 8, 0) };
+    readonly ThemeButton checkUpdates = new() { Text = "Check updates", Dock = DockStyle.Fill, Margin = new(0, 8, 8, 8) };
     readonly ThemeButton updateAction = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     readonly Label updateMessage = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = Padding.Empty };
     readonly TableLayoutPanel updateBanner = Grid(2, 2);
@@ -36,6 +36,7 @@ internal sealed partial class MainForm
     {
         updateRoot = root;
         header.Controls.Add(checkUpdates, 2, 0);
+        checkUpdates.Font = fonts.BodyStrong;
         checkUpdates.Click += (_, _) => StartUpdateCheck(manual: true);
         updateBanner.Tag = "cardbody";
         updateBanner.Dock = DockStyle.Fill;
