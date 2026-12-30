@@ -130,6 +130,88 @@ internal static class MotionTests
         return Task.CompletedTask;
     }
 
+    static void Invoke(object target, string method, params object[] args)
+    {
+        var info = target.GetType().GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new Exception($"Missing method {method}");
+        info.Invoke(target, args);
+    }
+
+    public static Task ThemeButtonTransitionsSnapAndFlash()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = false;
+            var palette = ThemePalette.For("Light");
+            using var button = new ThemeButton { Text = "Browse", Size = new Size(120, 36) };
+            button.ApplyPalette(palette);
+            Assert.True(Near(button.HoverAmount, 0));
+            Invoke(button, "OnMouseEnter", EventArgs.Empty);
+            Assert.True(Near(button.HoverAmount, 1));
+            Invoke(button, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, 10, 10, 0));
+            Assert.True(Near(button.PressAmount, 1));
+            Invoke(button, "OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, 10, 10, 0));
+            Assert.True(Near(button.PressAmount, 0));
+            Invoke(button, "OnGotFocus", EventArgs.Empty);
+            Assert.True(Near(button.FocusAmount, 1));
+            Invoke(button, "OnLostFocus", EventArgs.Empty);
+            Assert.True(Near(button.FocusAmount, 0));
+            Invoke(button, "OnMouseLeave", EventArgs.Empty);
+            Assert.True(Near(button.HoverAmount, 0));
+            button.Flash();
+            Assert.True(Near(button.EmphasisAmount, 0));
+            button.Enabled = false;
+            Invoke(button, "OnMouseEnter", EventArgs.Empty);
+            Assert.True(Near(button.HoverAmount, 0));
+            button.Enabled = true;
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    public static Task OptionCheckBoxTransitionsSnap()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = false;
+            using var box = new OptionCheckBox { Text = "Mod manifest", Size = new Size(320, 90) };
+            box.ApplyPalette(ThemePalette.For("Light"));
+            Invoke(box, "OnMouseEnter", EventArgs.Empty);
+            Assert.True(Near(box.HoverAmount, 1));
+            Invoke(box, "OnGotFocus", EventArgs.Empty);
+            Assert.True(Near(box.FocusAmount, 1));
+            Invoke(box, "OnLostFocus", EventArgs.Empty);
+            Assert.True(Near(box.FocusAmount, 0));
+            Invoke(box, "OnMouseLeave", EventArgs.Empty);
+            Assert.True(Near(box.HoverAmount, 0));
+            box.Enabled = false;
+            Invoke(box, "OnMouseEnter", EventArgs.Empty);
+            Assert.True(Near(box.HoverAmount, 0));
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    public static Task ViewZoomMenuHoverSnapsAndClears()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = false;
+            using var menu = new ViewZoomMenu(ThemePalette.For("Light"), 100);
+            var item = menu.Items[0]!;
+            Assert.True(Near(menu.HoverAmount(item), 0));
+            menu.AnimateHover(item, 1);
+            Assert.True(Near(menu.HoverAmount(item), 1));
+            menu.AnimateHover(item, 0);
+            Assert.True(Near(menu.HoverAmount(item), 0));
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
     static bool PumpUntil(Func<bool> condition, int timeoutMs)
     {
         long deadline = Environment.TickCount64 + timeoutMs;

@@ -7,6 +7,8 @@ internal sealed class ViewZoomMenu : ContextMenuStrip
 {
     ThemePalette palette;
     double zoomFactor = 1.0;
+    readonly Dictionary<ToolStripItem, double> itemHover = new();
+    readonly Dictionary<ToolStripItem, UiMotionHandle> itemHoverMotion = new();
 
     public event Action<int>? ZoomSelected;
 
@@ -26,8 +28,11 @@ internal sealed class ViewZoomMenu : ContextMenuStrip
                 Tag = percent
             };
             item.Click += (_, _) => ZoomSelected?.Invoke((int)item.Tag!);
+            item.MouseEnter += (_, _) => AnimateHover(item, 1);
+            item.MouseLeave += (_, _) => AnimateHover(item, 0);
             Items.Add(item);
         }
+        Closed += (_, _) => ResetHover();
         ApplyPalette(palette);
         ApplyScale(1.0);
     }
@@ -58,6 +63,44 @@ internal sealed class ViewZoomMenu : ContextMenuStrip
     }
 
     internal int ScaleValue(int value) => UiDrawing.Scale(DeviceDpi, value, zoomFactor);
+
+    internal double HoverAmount(ToolStripItem item) =>
+        itemHover.TryGetValue(item, out double value) ? value : (item.Selected || item.Pressed ? 1 : 0);
+
+    internal void AnimateHover(ToolStripItem item, double target)
+    {
+        if (itemHoverMotion.TryGetValue(item, out var existing))
+        {
+            existing.Cancel();
+            itemHoverMotion.Remove(item);
+        }
+        double from = itemHover.TryGetValue(item, out double current)
+            ? current
+            : target > 0 ? 0 : (item.Selected || item.Pressed ? 1 : 0);
+        var handle = UiMotion.Animate(this, from, target, UiMotion.FastMs, UiMotion.Standard,
+            value => { itemHover[item] = value; Invalidate(); },
+            () =>
+            {
+                if (target <= 0 && !item.Selected && !item.Pressed) itemHover.Remove(item);
+                itemHoverMotion.Remove(item);
+                Invalidate();
+            });
+        if (!handle.Done) itemHoverMotion[item] = handle;
+    }
+
+    void ResetHover()
+    {
+        foreach (var handle in itemHoverMotion.Values) handle.Cancel();
+        itemHoverMotion.Clear();
+        itemHover.Clear();
+        Invalidate();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) ResetHover();
+        base.Dispose(disposing);
+    }
 }
 
 internal sealed class ThemeMenuRenderer(ThemePalette palette, ViewZoomMenu menu) : ToolStripRenderer
@@ -74,20 +117,16 @@ internal sealed class ThemeMenuRenderer(ThemePalette palette, ViewZoomMenu menu)
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
         var g = e.Graphics;
-        if (e.Item.Selected || e.Item.Pressed)
-        {
-            int inset = menu.ScaleValue(2);
-            using var hover = new SolidBrush(palette["Hover"]);
-            using var shape = UiDrawing.Rounded(
-                new Rectangle(inset, inset, Math.Max(0, e.Item.Width - inset * 2), Math.Max(0, e.Item.Height - inset * 2)),
-                menu.ScaleValue(4));
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.FillPath(hover, shape);
-        }
-        else
-        {
-            g.Clear(palette["Surface"]);
-        }
+        g.Clear(palette["Surface"]);
+        double amount = menu.HoverAmount(e.Item);
+        if (amount <= 0.001) return;
+        int inset = menu.ScaleValue(2);
+        using var hover = new SolidBrush(UiMotion.Lerp(palette["Surface"], palette["Hover"], amount));
+        using var shape = UiDrawing.Rounded(
+            new Rectangle(inset, inset, Math.Max(0, e.Item.Width - inset * 2), Math.Max(0, e.Item.Height - inset * 2)),
+            menu.ScaleValue(4));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.FillPath(hover, shape);
     }
 
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)

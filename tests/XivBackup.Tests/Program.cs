@@ -188,6 +188,9 @@ internal static class Program
             ("Motion timer animates completes and cancel stops", MotionTests.TimerAnimatesCompletesAndCancelStops),
             ("Should animate requires visible handled control", MotionTests.ShouldAnimateRequiresVisibleHandledControlAndEnabled),
             ("Motion capture returns null for unavailable controls", MotionTests.CaptureReturnsNullForUnavailableControls),
+            ("Theme button transitions snap and flash", MotionTests.ThemeButtonTransitionsSnapAndFlash),
+            ("Option checkbox transitions snap", MotionTests.OptionCheckBoxTransitionsSnap),
+            ("View zoom menu hover snaps and clears", MotionTests.ViewZoomMenuHoverSnapsAndClears),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
