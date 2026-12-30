@@ -109,6 +109,49 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task BoundedLayoutHeightsLimitStretch()
+    {
+        var d = UiLayout.CalculateHeights(760, false, false, 1.0);
+        Assert.Equal(576, d.WorkspaceRowHeight); Assert.Equal(0, d.LogBodyHeight);
+        var dn = UiLayout.CalculateHeights(760, true, false, 1.0);
+        Assert.Equal(516, dn.WorkspaceRowHeight); Assert.Equal(0, dn.LogBodyHeight);
+        var e = UiLayout.CalculateHeights(760, false, true, 1.0);
+        Assert.Equal(432, e.WorkspaceRowHeight); Assert.Equal(144, e.LogBodyHeight);
+        var min = UiLayout.CalculateHeights(681, true, true, 1.0);
+        Assert.Equal(324, min.WorkspaceRowHeight); Assert.Equal(113, min.LogBodyHeight);
+        var tallCollapsed = UiLayout.CalculateHeights(1408, false, false, 1.0);
+        Assert.Equal(576, tallCollapsed.WorkspaceRowHeight); Assert.Equal(0, tallCollapsed.LogBodyHeight);
+        var tallExpanded = UiLayout.CalculateHeights(1408, false, true, 1.0);
+        Assert.Equal(576, tallExpanded.WorkspaceRowHeight); Assert.Equal(320, tallExpanded.LogBodyHeight);
+        var mid = UiLayout.CalculateHeights(1000, false, true, 1.0);
+        Assert.Equal(576, mid.WorkspaceRowHeight); Assert.Equal(240, mid.LogBodyHeight);
+        var near = UiLayout.CalculateHeights(900, false, true, 1.0);
+        Assert.Equal(572, near.WorkspaceRowHeight); Assert.Equal(144, near.LogBodyHeight);
+        return Task.CompletedTask;
+    }
+
+    public static Task FormUsesBoundedContentColumn()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var shell = (TableLayoutPanel)typeof(MainForm).GetField("shellLayout", flags)!.GetValue(form)!;
+        var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+        var update = typeof(MainForm).GetMethod("UpdateResponsiveLayout", flags)!;
+        form.ClientSize = new Size(2560, 1408);
+        update.Invoke(form, null);
+        Assert.Equal(1120, (int)shell.ColumnStyles[1].Width);
+        Assert.Equal(576, (int)root.RowStyles[2].Height);
+        Assert.Equal(44, (int)root.RowStyles[4].Height);
+        form.ClientSize = new Size(1080, 760);
+        update.Invoke(form, null);
+        Assert.Equal(1032, (int)shell.ColumnStyles[1].Width);
+        Assert.Equal(576, (int)root.RowStyles[2].Height);
+        Assert.Equal(44, (int)root.RowStyles[4].Height);
+        return Task.CompletedTask;
+    }
+
     public static Task FormUsesDpiAutoScaling()
     {
         using var temp = new TempDirectory();
@@ -124,7 +167,7 @@ internal static class AppPresentationTests
         var config = BackupConfig.Defaults(temp.Path);
         using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
         form.ClientSize = new Size(1080, 760);
-        form.CreateControl();
+        _ = form.Handle;
         form.PerformLayout();
         Application.DoEvents();
         var field = typeof(MainForm).GetField("activityLayout", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -134,7 +177,7 @@ internal static class AppPresentationTests
         if (!(layout.Width > 10 && layout.Height > 10)) throw new Exception($"activityLayout too small: {layout.Width}x{layout.Height}");
         var region = layout.Region;
         if (region is null) throw new Exception("activityLayout.Region is null");
-        using var graphics = form.CreateGraphics();
+        using var graphics = Graphics.FromHwnd(form.Handle);
         var bounds = region.GetBounds(graphics);
         if (!(bounds.Left >= 1.5 && bounds.Top >= 1.5)) throw new Exception($"region bounds not inset: {bounds}");
         if (!(bounds.Right <= layout.Width - 1.5 && bounds.Bottom <= layout.Height - 1.5)) throw new Exception($"region bounds too large: {bounds} in {layout.Width}x{layout.Height}");

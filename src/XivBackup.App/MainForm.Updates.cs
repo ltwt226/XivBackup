@@ -115,7 +115,7 @@ internal sealed partial class MainForm
         bool show = availableUpdate is not null;
         if (updateSurface is not null) updateSurface.Visible = show;
         updateRoot.RowStyles[1].Height = show ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0;
-        UpdateActivityHeight();
+        UpdateResponsiveLayout();
         if (availableUpdate is { } release)
         {
             updateMessage.Text = $"XivBackup {release.Version.ToString(3)} is available.";

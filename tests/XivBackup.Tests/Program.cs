@@ -64,6 +64,8 @@ internal static class Program
             ("UI fonts choose installed families with fallbacks", AppPresentationTests.UiFontsChooseInstalledFamiliesWithFallbacks),
             ("Expanded log body follows height budget", AppPresentationTests.ExpandedLogBodyFollowsHeightBudget),
             ("Scaled layout metrics follow DPI", AppPresentationTests.ScaledLayoutMetricsFollowDpi),
+            ("Bounded layout heights limit stretch", AppPresentationTests.BoundedLayoutHeightsLimitStretch),
+            ("Form uses bounded content column", AppPresentationTests.FormUsesBoundedContentColumn),
             ("Form uses DPI auto scaling", AppPresentationTests.FormUsesDpiAutoScaling),
             ("Activity content clips to panel outline", AppPresentationTests.ActivityContentClipsToPanelOutline),
             ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),

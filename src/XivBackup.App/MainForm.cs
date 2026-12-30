@@ -11,6 +11,7 @@ internal sealed partial class MainForm : Form
     readonly string dataDir;
     readonly UiFonts fonts;
     readonly ToolTip tips = new();
+    readonly TableLayoutPanel shellLayout;
     readonly TableLayoutPanel rootLayout;
     readonly TableLayoutPanel feedback;
     readonly TextBox mods = new(), launcher = new(), justBackup = new(), archive = new(), output = new();
@@ -49,14 +50,22 @@ internal sealed partial class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen; Font = fonts.Body;
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        rootLayout = Grid(1, 5); rootLayout.Dock = DockStyle.Fill; rootLayout.Padding = new(24, 16, 24, 16);
+        shellLayout = Grid(3, 1); shellLayout.Dock = DockStyle.Fill; shellLayout.Padding = new(24, 16, 24, 16);
+        shellLayout.ColumnStyles.Add(new(SizeType.Percent, 50));
+        shellLayout.ColumnStyles.Add(new(SizeType.Absolute, 0));
+        shellLayout.ColumnStyles.Add(new(SizeType.Percent, 50));
+        shellLayout.RowStyles.Add(new(SizeType.Percent, 100));
+        Controls.Add(shellLayout);
+
+        rootLayout = Grid(1, 6); rootLayout.Dock = DockStyle.Fill; rootLayout.Margin = Padding.Empty; rootLayout.Padding = Padding.Empty;
         rootLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
         rootLayout.RowStyles.Add(new(SizeType.Absolute, 48));
         rootLayout.RowStyles.Add(new(SizeType.Absolute, 0));
-        rootLayout.RowStyles.Add(new(SizeType.Percent, 100));
+        rootLayout.RowStyles.Add(new(SizeType.Absolute, 576));
         rootLayout.RowStyles.Add(new(SizeType.Absolute, 60));
         rootLayout.RowStyles.Add(new(SizeType.Absolute, 44));
-        Controls.Add(rootLayout);
+        rootLayout.RowStyles.Add(new(SizeType.Percent, 100));
+        shellLayout.Controls.Add(rootLayout, 1, 0);
 
         var header = Grid(4, 1); header.Dock = DockStyle.Fill; header.TabIndex = 0;
         header.ColumnStyles.Add(new(SizeType.Absolute, 48));
@@ -228,7 +237,7 @@ internal sealed partial class MainForm : Form
         openLog.Click += (_, _) => OpenPath(lastLog);
         activityToggle.Click += (_, _) => SetActivityExpanded(!activityExpanded);
         log.TextChanged += (_, _) => UpdateActivityHint();
-        Resize += (_, _) => UpdateActivityHeight();
+        Resize += (_, _) => UpdateResponsiveLayout();
         FormClosing += OnClosing;
         ApplyTheme();
         SetActivityExpanded(false);
@@ -315,7 +324,7 @@ internal sealed partial class MainForm : Form
         activityToggle.Text = expanded ? "Hide" : "Show";
         activityToggle.AccessibleName = expanded ? "Hide activity log" : "Show activity log";
         UpdateActivityHint();
-        UpdateActivityHeight();
+        UpdateResponsiveLayout();
     }
 
     void UpdateActivityHint() =>
@@ -336,14 +345,16 @@ internal sealed partial class MainForm : Form
         old?.Dispose();
     }
 
-    void UpdateActivityHeight()
+    void UpdateResponsiveLayout()
     {
-        if (rootLayout is null) return;
-        int header = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight);
-        if (!activityExpanded) { rootLayout.RowStyles[4].Height = header; return; }
-        int body = UiLayout.ExpandedLogBodyHeight(ClientSize.Height,
-            updateRoot is not null && updateRoot.RowStyles[1].Height > 0, DeviceDpi / 96.0);
-        rootLayout.RowStyles[4].Height = header + body;
+        if (rootLayout is null || shellLayout is null) return;
+        int availableWidth = Math.Max(0, ClientSize.Width - shellLayout.Padding.Horizontal);
+        shellLayout.ColumnStyles[1].Width = Math.Min(availableWidth, UiDrawing.Scale(this, UiLayout.MaxContentWidth));
+        bool notice = updateRoot is not null && updateRoot.RowStyles[1].Height > 0;
+        var heights = UiLayout.CalculateHeights(ClientSize.Height, notice, activityExpanded, DeviceDpi / 96.0);
+        rootLayout.RowStyles[2].Height = heights.WorkspaceRowHeight;
+        rootLayout.RowStyles[4].Height = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + heights.LogBodyHeight;
+        UpdateActivityRegion();
     }
 
     protected override void Dispose(bool disposing)
@@ -364,7 +375,12 @@ internal sealed partial class MainForm : Form
         ThemeApplier.Status(status, statusMark, palette, statusKind);
         ThemeApplier.TitleBar(this, palette.Name == "Dark");
     }
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ThemeApplier.TitleBar(this, palette?.Name == "Dark"); }
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ThemeApplier.TitleBar(this, palette?.Name == "Dark");
+        UpdateResponsiveLayout();
+    }
     void ToggleTheme()
     {
         config.Theme = ThemeResolver.Toggle(palette.Name);

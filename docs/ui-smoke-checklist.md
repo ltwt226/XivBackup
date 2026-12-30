@@ -49,4 +49,5 @@ Use a 100% display and a scaled display (for example 125% or 150%) where availab
 - [x] Use UI Automation to confirm accessible names for the icon-only theme button (**Switch to light mode**/**Switch to dark mode**), path and output Browse buttons, output/log actions and the activity toggle; switching from `system-dark` saves explicit `Light` without saving an unsaved path edit.
 - [x] At `minimum` size with an update notice visible and the activity log expanded, confirm the workspace and log neither clip nor overlap.
 - [x] On a 125% display, confirm the fixed header, Browse, Open Output and Create Backup controls keep their full labels without clipping.
+- [x] Maximize the window on a large display: the content stays in a centered column, the settings surface stops growing at its default height, and an expanded activity log grows up to its tall-window cap instead of stretching settings rows.
 - [ ] Tab through the window in both themes and confirm visible focus outlines on buttons, fields, checkboxes and the activity log.

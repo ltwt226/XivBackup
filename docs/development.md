@@ -64,6 +64,6 @@ The app uses Per-Monitor V2 DPI awareness through `ApplicationHighDpiMode` in `s
 
 ## Project layout
 
-- `src/XivBackup.App` contains the WinForms interface, themes, icons and publish profile. `UiFonts.cs` resolves Segoe UI Variable Display/Text (fallback Segoe UI) and Cascadia Mono (fallback Consolas); `UiLayout.cs` owns the responsive activity-body height budget.
+- `src/XivBackup.App` contains the WinForms interface, themes, icons and publish profile. `UiFonts.cs` resolves Segoe UI Variable Display/Text (fallback Segoe UI) and Cascadia Mono (fallback Consolas); `UiLayout.cs` owns the bounded content-column rules and responsive activity-body height budget.
 - `src/XivBackup.Core` contains configuration, discovery, rendering and verified ZIP creation.
 - `tests/XivBackup.Tests` contains the test runner and reference fixtures.
