@@ -202,11 +202,13 @@ internal static class RenderingTests
 
     public static Task ManifestHtmlStatusBadgesAndPlaceholders()
     {
+        string longStatus = "Needs review " + new string('!', 120);
         var inv = new Inventory(
             [new("", "", "", "", "", "", [], "Statusless", ""),
              new("Folder", "Blank Status", "Auth", "1", "D", "", [], "", ""),
              new("Folder 2", "Lower ok", "Auth", "1", "D", "", [], "ok", ""),
-             new("Folder 3", "Review", "Auth", "1", "", "", [], "Needs review", "")], [], 3, 0);
+             new("Folder 3", "Review", "Auth", "1", "", "", [], "Needs review", ""),
+             new("Folder 4", "Warned review", "Auth", "1", "D", "", [], longStatus, "Broken metadata")], [], 4, 1);
         string html = ManifestRenderer.Html(inv, new DateTime(2026, 1, 2, 3, 4, 5), true);
         Assert.True(html.Contains("<h3><span class=\"empty\">Unnamed mod</span></h3>"));
         Assert.True(html.Contains("<dd><code><span class=\"empty\">Not provided</span></code></dd>"));
@@ -217,6 +219,8 @@ internal static class RenderingTests
         Assert.True(html.Contains("<span class=\"badge badge--ok\">ok</span>"));
         Assert.True(html.Contains("<span class=\"badge badge--neutral\">Needs review</span>"));
         Assert.True(html.Contains("<span class=\"badge badge--neutral\">Statusless</span>"));
+        Assert.True(html.Contains("<span class=\"badge badge--warning\">" + longStatus + "</span>"));
+        Assert.True(html.Contains("<p class=\"entry-warning\"><strong>Warning:</strong> Broken metadata</p>"));
         Assert.True(html.Contains("<span class=\"empty\">Not provided</span></span>"));
         string empty = ManifestRenderer.Html(new Inventory([], [], 0, 0), new DateTime(2026, 1, 2, 3, 4, 5), true);
         Assert.True(empty.Contains("<p class=\"empty-state\">No mod folders were found in this backup.</p>"));
@@ -241,6 +245,8 @@ internal static class RenderingTests
         Assert.True(!css.Contains("min-width: 72rem"));
         Assert.True(!css.Contains("!important"));
         Assert.True(css.Contains(".filter-bar") && css.Contains(".search-input") && css.Contains(".clear-button"));
+        Assert.True(css.Contains(".status-wrap { flex: 0 1 auto; min-width: 0; max-width: 100%; }"));
+        Assert.True(css.Contains("white-space: normal;"));
         var (light, dark) = HtmlTokens(html);
         foreach (var (tokens, theme) in new[] { (light, "light"), (dark, "dark") })
         {
@@ -286,6 +292,9 @@ internal static class RenderingTests
         Assert.True(html.Contains("<p class=\"filter-empty\" id=\"filter-empty\" hidden>No entries match the current filters.</p>"));
         Assert.True(css.Contains(".filter-bar { display: none; }"));
         Assert.True(css.Contains("html.js .filter-bar { display: block; }"));
+        const string itemHiddenRule = ".mod-list > li[hidden], .orphan-list > li[hidden] { display: none; }";
+        Assert.True(css.Contains(itemHiddenRule));
+        Assert.True(css.IndexOf(itemHiddenRule, StringComparison.Ordinal) < css.IndexOf("@media print", StringComparison.Ordinal));
         Assert.True(html.Contains("<li class=\"mod-item\" data-warning=\"false\">"));
         Assert.True(html.Contains("<li class=\"mod-item\" data-warning=\"true\">"));
         Assert.True(html.Contains("<section id=\"orphans-section\" class=\"orphans\" aria-labelledby=\"orphans-heading\">"));
