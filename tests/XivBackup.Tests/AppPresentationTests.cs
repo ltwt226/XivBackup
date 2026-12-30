@@ -930,12 +930,12 @@ internal static class AppPresentationTests
             config.ZoomPercent = 150;
             using var form = new MainForm(config, new BackupService(), temp.Path,
                 null, new Version(1, 0, 0, 0), _ => true, () => false);
-            form.ShowRecentBackups();
-            form.Size = form.MinimumSize;
-            _ = form.Handle;
-            form.PerformLayout();
-            Application.DoEvents();
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            form.ShowRecentBackups();
+            form.PerformAutoScale();
+            form.Size = form.MinimumSize;
+            typeof(MainForm).GetMethod("UpdateResponsiveLayout", flags)!.Invoke(form, null);
+            form.PerformLayout();
             T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
             foreach (string name in new[] { "includeMods", "includeOrphans", "includePenumbra", "includeJustBackup", "includeDalamud", "encryptBackup" })
             {
