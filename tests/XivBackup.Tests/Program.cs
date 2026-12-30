@@ -50,6 +50,8 @@ internal static class Program
             ("Collision during verification retries with the correct report name", BackupTests.CollisionDuringVerification),
             ("ZIP and log names are culture independent", BackupTests.ZipAndLogNamesAreCultureIndependent),
             ("Blank launcher avoids relative Dalamud config reads", BackupTests.BlankLauncherDoesNotReadRelativeDalamudConfig),
+            ("Canceled run carries log path", BackupTests.CanceledRunCarriesLogPath),
+            ("Invalid data failure returns result and log", BackupTests.InvalidDataFailureReturnsResultAndLog),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

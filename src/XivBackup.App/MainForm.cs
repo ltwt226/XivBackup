@@ -225,6 +225,7 @@ internal sealed partial class MainForm : Form
             progress.SetState(false, result.ExitCode != 2);
             SetStatus(result.Status, result.SummaryMessage);
         }
+        catch (BackupCanceledException ex) { lastLog = ex.LogPath ?? ""; SetStatus("Warnings", "Backup canceled."); }
         catch (OperationCanceledException) { SetStatus("Warnings", "Backup canceled."); }
         catch (Exception ex) { SetStatus("Failed", ex.Message); log.AppendText("[ERROR] " + ex.Message + Environment.NewLine); }
         finally

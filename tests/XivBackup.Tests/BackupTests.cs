@@ -204,6 +204,46 @@ internal static class BackupTests
         finally { Environment.CurrentDirectory = old; }
     }
 
+    public static async Task CanceledRunCarriesLogPath()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        BackupCanceledException? canceled = null;
+        try { await new BackupService().RunAsync(config, null, null, cancel.Token); }
+        catch (BackupCanceledException ex) { canceled = ex; }
+        Assert.True(canceled is not null);
+        Assert.True(canceled!.LogPath is not null && File.Exists(canceled.LogPath));
+        Assert.True(File.ReadAllText(canceled.LogPath!).Contains("Backup canceled."));
+    }
+
+    public static async Task InvalidDataFailureReturnsResultAndLog()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ModsDir = Path.Combine(temp.Path, "mods");
+        config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+        config.JustBackupDir = Path.Combine(temp.Path, "jb");
+        config.IncludeJustBackup = false; config.IncludePenumbra = false;
+        Directory.CreateDirectory(Path.Combine(config.ModsDir, "[test]"));
+        File.WriteAllText(Path.Combine(config.ModsDir, "[test]", "meta.json"), """{"Name":"Test"}""");
+        Directory.CreateDirectory(config.XIVLauncherDir);
+        File.WriteAllText(Path.Combine(config.XIVLauncherDir, "dalamudConfig.json"), "{}");
+        var writer = new VerifiedZipWriter(verifier: new InvalidDataVerifier());
+        var result = await new BackupService(writer: writer).RunAsync(config, null, null, default);
+        Assert.Equal("Failed", result.Status);
+        Assert.Equal(2, result.ExitCode);
+        Assert.True(result.LogPath != null && File.Exists(result.LogPath));
+        Assert.True(File.ReadAllText(result.LogPath!).Contains("archive broke"));
+    }
+
+    sealed class InvalidDataVerifier : IZipVerifier
+    {
+        public Task VerifyAsync(string path, IReadOnlyList<EntryDigest> expected, CancellationToken token) =>
+            Task.FromException(new InvalidDataException("archive broke"));
+    }
+
     sealed class CollidingVerifier(string path) : IZipVerifier
     {
         public int Calls { get; private set; }

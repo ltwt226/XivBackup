@@ -6,6 +6,11 @@ namespace XivBackup.Core;
 public sealed record BackupProgress(string Message);
 public sealed record BackupResult(string Status, int ExitCode, string? ZipPath, string? LogPath,
     string SummaryMessage, int WarningCount, int ErrorCount, double DurationSeconds);
+public sealed class BackupCanceledException(string? logPath, Exception innerException, CancellationToken token)
+    : OperationCanceledException("Backup canceled.", innerException, token)
+{
+    public string? LogPath { get; } = logPath;
+}
 
 public sealed class BackupService
 {
@@ -82,12 +87,12 @@ public sealed class BackupService
             return new(log.Warnings.Count == 0 ? "Success" : "Warnings", log.Warnings.Count == 0 ? 0 : 1,
                 result.Path, log.Path, $"Backup saved to {result.Path}", log.Warnings.Count, log.Errors.Count, watch.Elapsed.TotalSeconds);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
             log?.Write("WARN", "Backup canceled.");
-            throw;
+            throw new BackupCanceledException(log?.Path, ex, cancellationToken);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or InvalidDataException or NotSupportedException or System.Security.SecurityException or System.Text.Json.JsonException)
         {
             log?.Write("ERROR", ex.Message);
             return new("Failed", 2, null, log?.Path, ex.Message, log?.Warnings.Count ?? 0, log?.Errors.Count ?? 1, watch.Elapsed.TotalSeconds);
