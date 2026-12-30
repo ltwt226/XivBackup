@@ -409,6 +409,57 @@ internal static class MotionTests
         return Task.CompletedTask;
     }
 
+    public static Task DialogEntranceFallsBackWithoutMotion()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            using var fonts = new UiFonts();
+            var palette = ThemePalette.For("Light");
+            UiMotion.AnimationsEnabledOverride = false;
+            using (var dialog = new BackupPasswordDialog(palette, fonts, 1.0, PasswordDialogMode.Prompt,
+                "Title", "Message", "OK"))
+            {
+                UiMotion.PrepareDialog(dialog);
+                Assert.True(Math.Abs(dialog.Opacity - 1.0) < 0.001);
+                UiMotion.PlayDialogEntrance(dialog);
+                Assert.True(Math.Abs(dialog.Opacity - 1.0) < 0.001);
+            }
+            UiMotion.AnimationsEnabledOverride = true;
+            using (var dialog = new BackupPasswordDialog(palette, fonts, 1.0, PasswordDialogMode.Prompt,
+                "Title", "Message", "OK"))
+            {
+                UiMotion.PrepareDialog(dialog);
+                Assert.True(Math.Abs(dialog.Opacity) < 0.001);
+                UiMotion.PlayDialogEntrance(dialog);
+                Assert.True(Math.Abs(dialog.Opacity - 1.0) < 0.001);
+            }
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    public static Task StatusMarkPulseFallsBackWithoutMotion()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = false;
+            using var mark = new StatusMark { Size = new Size(24, 24) };
+            mark.SetColor(Color.Red);
+            mark.Pulse();
+            Assert.True(!mark.IsPulsing);
+
+            UiMotion.AnimationsEnabledOverride = true;
+            using var standalone = new StatusMark { Size = new Size(24, 24) };
+            standalone.SetColor(Color.Red);
+            standalone.Pulse();
+            Assert.True(!standalone.IsPulsing);
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
     static bool PumpUntil(Func<bool> condition, int timeoutMs)
     {
         long deadline = Environment.TickCount64 + timeoutMs;

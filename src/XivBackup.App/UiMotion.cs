@@ -108,6 +108,36 @@ internal static class UiMotion
         }
     }
 
+    public static void PrepareDialog(Form form)
+    {
+        if (AnimationsEnabled) form.Opacity = 0;
+    }
+
+    public static void PlayDialogEntrance(Form form)
+    {
+        if (form.IsDisposed || form.Disposing) return;
+        if (!AnimationsEnabled || !form.Visible || !form.IsHandleCreated)
+        {
+            form.Opacity = 1;
+            return;
+        }
+        var target = form.Location;
+        int offset = UiDrawing.Scale(form, SlideDistance);
+        form.Opacity = 0;
+        form.Location = new Point(target.X, Math.Max(0, target.Y + offset));
+        _ = Animate(form, 0, 1, DialogMs, Emphasized, t =>
+        {
+            if (form.IsDisposed) return;
+            form.Opacity = Math.Clamp(t, 0, 1);
+            form.Location = new Point(target.X, target.Y + (int)Math.Round((1 - t) * offset));
+        }, () =>
+        {
+            if (form.IsDisposed) return;
+            form.Opacity = 1;
+            form.Location = target;
+        });
+    }
+
     static void EnsureTimerRunning()
     {
         if (timer is null)

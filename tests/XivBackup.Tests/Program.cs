@@ -195,6 +195,8 @@ internal static class Program
             ("Activity toggle snaps without motion", MotionTests.ActivityToggleSnapsWithoutMotion),
             ("Overlay crossfades and slides", MotionTests.OverlayCrossfadesAndSlides),
             ("View switch snaps without motion and cleans overlay", MotionTests.ViewSwitchSnapsWithoutMotionAndCleansOverlay),
+            ("Dialog entrance falls back without motion", MotionTests.DialogEntranceFallsBackWithoutMotion),
+            ("Status mark pulse falls back without motion", MotionTests.StatusMarkPulseFallsBackWithoutMotion),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

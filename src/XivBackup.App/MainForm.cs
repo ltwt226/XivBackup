@@ -622,6 +622,7 @@ internal sealed partial class MainForm : Form
         finally { ResumeLayout(true); }
         oldFonts.Dispose();
         UpdateZoomPresentation();
+        viewZoom.Flash();
         UpdateResponsiveLayout();
         Invalidate(true);
         SaveZoom();
@@ -631,7 +632,12 @@ internal sealed partial class MainForm : Form
         try { var saved = ConfigStore.Load(dataDir); saved.ZoomPercent = zoomPercent; ConfigStore.Save(dataDir, saved); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.AppendText($"[WARN] Cannot save zoom: {ex.Message}\r\n"); }
     }
-    void SetStatus(string kind, string message) { statusKind = kind; status.Text = message; ThemeApplier.Status(status, statusMark, palette, kind); }
+    void SetStatus(string kind, string message)
+    {
+        bool changed = !string.Equals(kind, statusKind, StringComparison.Ordinal);
+        statusKind = kind; status.Text = message; ThemeApplier.Status(status, statusMark, palette, kind);
+        if (changed && (kind is "Success" or "Warnings" or "Failed")) statusMark.Pulse();
+    }
     BackupConfig ReadConfig() => new()
     {
         ModsDir = mods.Text.Trim(), XIVLauncherDir = launcher.Text.Trim(), JustBackupDir = justBackup.Text.Trim(),

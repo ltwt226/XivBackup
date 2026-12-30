@@ -241,12 +241,41 @@ internal sealed class OptionCheckBox : CheckBox
 internal sealed class StatusMark : Control
 {
     Color color;
+    double pulseProgress;
+    UiMotionHandle? pulseMotion;
+    internal bool IsPulsing => pulseMotion is { Done: false };
     public StatusMark() { TabStop = false; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); }
     public void SetColor(Color value) { color = value; Invalidate(); }
+
+    internal void Pulse()
+    {
+        pulseMotion?.Cancel();
+        pulseMotion = null;
+        pulseProgress = 0;
+        if (!UiMotion.ShouldAnimate(this)) { Invalidate(); return; }
+        var handle = UiMotion.Animate(this, 0, 1, UiMotion.PulseMs, UiMotion.Standard,
+            value => { pulseProgress = value; Invalidate(); },
+            () => { pulseProgress = 0; pulseMotion = null; Invalidate(); });
+        pulseMotion = handle.Done ? null : handle;
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        int size = Math.Min(UiDrawing.Scale(this, 8), Math.Min(Width, Height));
+        int maxSize = Math.Max(1, Math.Min(Width, Height));
+        int size = Math.Min(UiDrawing.Scale(this, 8), maxSize);
+        if (pulseProgress > 0.001)
+        {
+            float p = (float)Math.Clamp(pulseProgress, 0, 1);
+            float diameter = size + Math.Max(0, maxSize - size) * p;
+            if (diameter > size)
+            {
+                int alpha = (int)Math.Round(255 * (1 - p));
+                using var ring = new Pen(Color.FromArgb(Math.Clamp(alpha, 0, 255), color.R, color.G, color.B),
+                    Math.Max(1, UiDrawing.Scale(this, 1)));
+                e.Graphics.DrawEllipse(ring, (size - diameter) / 2f, (Height - diameter) / 2f, diameter, diameter);
+            }
+        }
         using var fill = new SolidBrush(color);
         e.Graphics.FillEllipse(fill, 0, (Height - size) / 2, size, size);
     }

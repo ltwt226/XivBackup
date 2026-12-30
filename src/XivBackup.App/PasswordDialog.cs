@@ -201,9 +201,16 @@ internal sealed class BackupPasswordDialog : Form, IZoomFactorProvider
         ThemeApplier.TitleBar(this, palette.Name == "Dark");
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        UiMotion.PrepareDialog(this);
+    }
+
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        UiMotion.PlayDialogEntrance(this);
         PasswordBox.Focus();
         PasswordBox.SelectAll();
     }
