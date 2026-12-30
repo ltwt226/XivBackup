@@ -66,6 +66,8 @@ internal static class Program
             ("Palette uses plum and neutral tokens", AppPresentationTests.PaletteUsesExpectedTokens),
             ("Palette meets contrast requirements", AppPresentationTests.PaletteMeetsContrast),
             ("UI fonts choose installed families with fallbacks", AppPresentationTests.UiFontsChooseInstalledFamiliesWithFallbacks),
+            ("UI fonts scale with zoom", AppPresentationTests.UiFontsScaleWithZoom),
+            ("Layout metrics scale with zoom", AppPresentationTests.UiLayoutScalesWithZoom),
             ("Expanded log body follows height budget", AppPresentationTests.ExpandedLogBodyFollowsHeightBudget),
             ("Scaled layout metrics follow DPI", AppPresentationTests.ScaledLayoutMetricsFollowDpi),
             ("Bounded layout heights limit stretch", AppPresentationTests.BoundedLayoutHeightsLimitStretch),

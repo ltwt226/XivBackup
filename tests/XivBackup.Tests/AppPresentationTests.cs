@@ -86,6 +86,46 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task UiFontsScaleWithZoom()
+    {
+        using var normal = new UiFonts();
+        using var zoomed = new UiFonts(1.5);
+        using var compact = new UiFonts(0.8);
+        Assert.True(Math.Abs(normal.Title.Size - 15f) < 0.001f);
+        Assert.True(Math.Abs(zoomed.Title.Size / normal.Title.Size - 1.5f) < 0.001f);
+        Assert.True(Math.Abs(zoomed.Body.Size / normal.Body.Size - 1.5f) < 0.001f);
+        Assert.True(Math.Abs(zoomed.Path.Size / normal.Path.Size - 1.5f) < 0.001f);
+        Assert.True(Math.Abs(compact.Log.Size / normal.Log.Size - 0.8f) < 0.001f);
+        Assert.True(zoomed.Get(UiFontRole.BodyStrong).Size > normal.Get(UiFontRole.BodyStrong).Size);
+        return Task.CompletedTask;
+    }
+
+    public static Task UiLayoutScalesWithZoom()
+    {
+        Assert.True(Math.Abs(UiLayout.ScaleFactor(96, 100) - 1.0) < 0.0001);
+        Assert.True(Math.Abs(UiLayout.ScaleFactor(96, 150) - 1.5) < 0.0001);
+        Assert.True(Math.Abs(UiLayout.ScaleFactor(120, 125) - 1.5625) < 0.0001);
+        Assert.True(Math.Abs(UiLayout.ScaleFactor(144, 80) - 1.2) < 0.0001);
+
+        var normal = UiLayout.CalculateHeights(760, false, true, 1.0);
+        var zoomed = UiLayout.CalculateHeights(1140, false, true, UiLayout.ScaleFactor(96, 150));
+        Assert.Equal(normal.WorkspaceRowHeight * 3 / 2, zoomed.WorkspaceRowHeight);
+        Assert.Equal(normal.LogBodyHeight * 3 / 2, zoomed.LogBodyHeight);
+
+        var notice = UiLayout.CalculateHeights(760, true, true, 1.0);
+        var zoomedNotice = UiLayout.CalculateHeights(1140, true, true, UiLayout.ScaleFactor(96, 150));
+        Assert.Equal(notice.WorkspaceRowHeight * 3 / 2, zoomedNotice.WorkspaceRowHeight);
+        Assert.Equal(notice.LogBodyHeight * 3 / 2, zoomedNotice.LogBodyHeight);
+
+        var compact = UiLayout.CalculateHeights(800, false, true, UiLayout.ScaleFactor(96, 80));
+        Assert.Equal(461, compact.WorkspaceRowHeight);
+        Assert.Equal(192, compact.LogBodyHeight);
+        var compactNotice = UiLayout.CalculateHeights(800, true, true, UiLayout.ScaleFactor(96, 80));
+        Assert.Equal(461, compactNotice.WorkspaceRowHeight);
+        Assert.Equal(144, compactNotice.LogBodyHeight);
+        return Task.CompletedTask;
+    }
+
     public static Task ExpandedLogBodyFollowsHeightBudget()
     {
         Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(681, false, 1.0));
