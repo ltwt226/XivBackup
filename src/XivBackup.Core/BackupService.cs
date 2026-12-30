@@ -45,7 +45,7 @@ public sealed class BackupService
             if ((config.IncludePenumbra || config.IncludeMods) && Directory.Exists(config.XIVLauncherDir))
             {
                 Progress("Reading Penumbra collections...");
-                state = PenumbraReader.Read(config.XIVLauncherDir, Warn);
+                state = PenumbraReader.Read(config.XIVLauncherDir, Warn, cancellationToken);
             }
             if (config.IncludePenumbra)
                 foreach (var raw in state.RawFiles) items.Add(new("penumbra/" + raw.RelativePath, raw.SourcePath));
@@ -54,7 +54,7 @@ public sealed class BackupService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Progress("Scanning mod metadata...");
-                inventory = ModInventory.Scan(config.ModsDir, state, Warn);
+                inventory = ModInventory.Scan(config.ModsDir, state, Warn, cancellationToken);
                 Text("manifest/mods.md", ManifestRenderer.Markdown(inventory, generated, config.IncludeOrphans));
                 Text("manifest/mods.json", ManifestRenderer.Json(inventory, generated, config.IncludeOrphans));
             }

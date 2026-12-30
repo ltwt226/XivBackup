@@ -30,6 +30,7 @@ internal static class Program
             ("Windows registry value interpretation", ThemeTests.WindowsRegistryValueInterpretation),
             ("Unicode folders and orphans", InventoryTests.UnicodeFoldersAndOrphans),
             ("Invalid metadata remains listed", InventoryTests.InvalidMetadataIsAnEntryWarning),
+            ("Inventory scans honor cancellation", InventoryTests.ScansHonorCancellation),
             ("Manifest preserves timestamp and nested arrays", RenderingTests.ManifestCompatibility),
             ("Manifest arrays and timestamps are culture independent", RenderingTests.ArrayShapesAndCulture),
             ("Report formatting is culture independent", RenderingTests.ReportFormattingIsCultureIndependent),

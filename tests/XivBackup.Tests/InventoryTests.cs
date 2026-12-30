@@ -42,4 +42,18 @@ internal static class InventoryTests
         Assert.Equal(5, warnings.Count);
         return Task.CompletedTask;
     }
+
+    public static Task ScansHonorCancellation()
+    {
+        using var temp = new TempDirectory();
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        bool penumbraCanceled = false, modsCanceled = false;
+        try { PenumbraReader.Read(temp.Path, _ => { }, canceled.Token); }
+        catch (OperationCanceledException) { penumbraCanceled = true; }
+        try { ModInventory.Scan(temp.Path, new PenumbraState(), _ => { }, canceled.Token); }
+        catch (OperationCanceledException) { modsCanceled = true; }
+        Assert.True(penumbraCanceled && modsCanceled);
+        return Task.CompletedTask;
+    }
 }
