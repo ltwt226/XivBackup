@@ -53,10 +53,21 @@ internal static class ArchiveFixtureTests
         var result = await new BackupService(new QuietProbe()).RunAsync(config, null, null, default);
         if (result.ZipPath == null) throw new Exception(result.SummaryMessage);
         using var zip = ZipFile.OpenRead(result.ZipPath);
-        string[] names = ["manifest/mods.json", "manifest/mods.md", "manifest/backup-report.txt", "RESTORE.md",
+        string[] names = ["manifest/mods.json", "manifest/mods.md", "manifest/backup-report.txt", "manifest/checksums.json", "RESTORE.md",
             "penumbra/Penumbra.json", "penumbra/Penumbra/collections/default.json", "dalamud/dalamudConfig.json", "justbackup/fixture.zip"];
         Assert.Equal(string.Join("|", names.Order(StringComparer.Ordinal)),
             string.Join("|", zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal)));
+        Assert.True(ChecksumManifest.TryParse(await Read(zip, "manifest/checksums.json"), out var checksums, out _));
+        Assert.Equal("RESTORE.md|dalamud/dalamudConfig.json|justbackup/fixture.zip|manifest/backup-report.txt|" +
+            "manifest/mods.json|manifest/mods.md|penumbra/Penumbra.json|penumbra/Penumbra/collections/default.json",
+            string.Join("|", checksums.Select(c => c.Name).Order(StringComparer.Ordinal)));
+        foreach (var checksum in checksums)
+        {
+            var entry = zip.GetEntry(checksum.Name)!;
+            using var entryStream = entry.Open();
+            Assert.Equal(entry.Length, checksum.Length);
+            Assert.Equal(await ZipHashing.Sha256Async(entryStream, default), checksum.Sha256);
+        }
 
         var expectedJson = JsonNode.Parse(Expected("mods.json"))!.AsObject();
         var actualJson = JsonNode.Parse(await Read(zip, "manifest/mods.json"))!.AsObject();

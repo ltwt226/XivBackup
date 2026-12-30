@@ -56,6 +56,8 @@ internal static class Program
             ("Backup service produces a usable archive", BackupTests.ServiceEndToEnd),
             ("Launch options resolve portable paths", ConfigTests.LaunchOptionsResolvePaths),
             ("Installed and portable data locations stay separate", ConfigTests.InstalledAndPortableDataLocations),
+            ("Checksum manifest renders sorted and parses", BackupFormatTests.ManifestRendersSortedAndParses),
+            ("Writer adds verified checksum manifest", BackupFormatTests.WriterAddsVerifiedChecksumManifest),
             ("Archive matches the reference fixture", ArchiveFixtureTests.MatchesReferenceArchive),
             ("Report reflects written archive and collision filename", BackupTests.ReportUsesWrittenArchiveAndFilename),
             ("Midstream cancellation removes partial output", BackupTests.MidstreamCancellation),
