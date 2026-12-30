@@ -139,6 +139,8 @@ internal static class Program
             ("History refresh after output change uses new folder", AppPresentationTests.HistoryRefreshAfterOutputChangeUsesNewFolder),
             ("Main form encryption option reads and writes preference", AppPresentationTests.MainFormEncryptionOptionReadsAndSavesPreference),
             ("Password dialog validates, masks and themes inputs", AppPresentationTests.PasswordDialogValidatesAndMasks),
+            ("Password dialog scales with zoom", AppPresentationTests.PasswordDialogScalesWithZoom),
+            ("Encryption layout fits at zoom and minimum size", AppPresentationTests.EncryptionLayoutFitsAtZoomAndMinimumSize),
             ("History decrypt action follows encrypted selection", AppPresentationTests.HistoryDecryptEnablementFollowsSelection),
             ("Encrypted report extraction uses password", AppPresentationTests.EncryptedReportExtractionUsesPassword),
         };

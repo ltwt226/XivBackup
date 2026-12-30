@@ -127,13 +127,13 @@ internal sealed partial class MainForm : Form
         InitializeUpdateControls(header, rootLayout);
         checkUpdates.TabIndex = 0;
 
-        var workspace = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = new(0, 0, 0, 12), Padding = new(16, 12, 16, 12), TabIndex = 2 };
+        var workspace = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = new(0, 0, 0, 12), Padding = new(16, 8, 16, 8), TabIndex = 2 };
         rootLayout.Controls.Add(workspace, 0, 2);
         var workspaceLayout = Grid(1, 3); workspaceLayout.Tag = "surface"; workspaceLayout.Dock = DockStyle.Fill; workspaceLayout.Margin = Padding.Empty;
         workspaceLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
         workspaceLayout.RowStyles.Add(new(SizeType.Percent, 100));
         workspaceLayout.RowStyles.Add(new(SizeType.Absolute, 1));
-        workspaceLayout.RowStyles.Add(new(SizeType.Absolute, 48));
+        workspaceLayout.RowStyles.Add(new(SizeType.Absolute, 46));
         workspace.Controls.Add(workspaceLayout);
 
         var top = Grid(3, 1); top.Tag = "surface"; top.Dock = DockStyle.Fill; top.Margin = Padding.Empty;
@@ -146,7 +146,7 @@ internal sealed partial class MainForm : Form
 
         var leftSection = Grid(1, 2); leftSection.Tag = "surface"; leftSection.Dock = DockStyle.Fill; leftSection.Margin = Padding.Empty; leftSection.Padding = new(0, 0, 16, 0); leftSection.TabIndex = 0;
         leftSection.ColumnStyles.Add(new(SizeType.Percent, 100));
-        leftSection.RowStyles.Add(new(SizeType.Absolute, 24));
+        leftSection.RowStyles.Add(new(SizeType.Absolute, 22));
         leftSection.RowStyles.Add(new(SizeType.Percent, 100));
         top.Controls.Add(leftSection, 0, 0);
         var leftHeading = new Label { Text = "Backup locations", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
@@ -164,7 +164,7 @@ internal sealed partial class MainForm : Form
 
         var rightSection = Grid(1, 2); rightSection.Tag = "surface"; rightSection.Dock = DockStyle.Fill; rightSection.Margin = Padding.Empty; rightSection.Padding = new(16, 0, 0, 0); rightSection.TabIndex = 1;
         rightSection.ColumnStyles.Add(new(SizeType.Percent, 100));
-        rightSection.RowStyles.Add(new(SizeType.Absolute, 24));
+        rightSection.RowStyles.Add(new(SizeType.Absolute, 22));
         rightSection.RowStyles.Add(new(SizeType.Percent, 100));
         top.Controls.Add(rightSection, 2, 0);
         var rightHeading = new Label { Text = "Backup contents", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
@@ -175,9 +175,7 @@ internal sealed partial class MainForm : Form
         for (int i = 0; i < 6; i++) options.RowStyles.Add(new(SizeType.Percent, 100f / 6));
         rightSection.Controls.Add(options, 0, 1);
         AddCheck(options, includeMods, 0, config.IncludeMods);
-        includeMods.Margin = new(0, 1, 0, 0);
         AddCheck(options, includeOrphans, 1, config.IncludeOrphans);
-        includeOrphans.Margin = new(0, 0, 0, 1);
         AddCheck(options, includePenumbra, 2, config.IncludePenumbra);
         AddCheck(options, includeJustBackup, 3, config.IncludeJustBackup);
         AddCheck(options, includeDalamud, 4, config.IncludeDalamud);
@@ -186,7 +184,7 @@ internal sealed partial class MainForm : Form
         SyncOrphanOption();
 
         workspaceLayout.Controls.Add(new Panel { Tag = "hairline", Dock = DockStyle.Fill, Margin = Padding.Empty }, 0, 1);
-        var destination = Grid(4, 1); destination.Tag = "surface"; destination.Dock = DockStyle.Fill; destination.Margin = Padding.Empty; destination.Padding = new(0, 8, 0, 0); destination.TabIndex = 1;
+        var destination = Grid(4, 1); destination.Tag = "surface"; destination.Dock = DockStyle.Fill; destination.Margin = Padding.Empty; destination.Padding = new(0, 6, 0, 0); destination.TabIndex = 1;
         destination.ColumnStyles.Add(new(SizeType.Absolute, 104));
         destination.ColumnStyles.Add(new(SizeType.Percent, 100));
         destination.ColumnStyles.Add(new(SizeType.Absolute, 100));
@@ -367,7 +365,7 @@ internal sealed partial class MainForm : Form
 
     void AddCheck(TableLayoutPanel grid, OptionCheckBox box, int row, bool value)
     {
-        box.Checked = value; box.Dock = DockStyle.Fill; box.Margin = new(0, 1, 0, 1); box.TabIndex = row;
+        box.Checked = value; box.Dock = DockStyle.Fill; box.Margin = Padding.Empty; box.TabIndex = row;
         BindFont(box, UiFontRole.BodyStrong); box.AccessibleDescription = box.Detail;
         grid.Controls.Add(box, 0, row);
     }

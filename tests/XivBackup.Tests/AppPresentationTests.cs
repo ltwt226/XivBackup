@@ -899,6 +899,70 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task PasswordDialogScalesWithZoom()
+    {
+        var palette = ThemePalette.For("Light");
+        using var fonts = new UiFonts(1.5);
+        using var dialog = new BackupPasswordDialog(palette, fonts, 1.5, PasswordDialogMode.Create,
+            "Encrypt backup", "Enter a password for this backup. It is not saved and cannot be recovered.",
+            "Create Backup", "Incorrect password, or the encrypted header is damaged.");
+        _ = dialog.Handle;
+        dialog.PerformLayout();
+        Application.DoEvents();
+        Check(dialog.ClientSize.Width >= 600, $"width {dialog.ClientSize.Width}");
+        Check(dialog.ClientSize.Height >= 450, $"height {dialog.ClientSize.Height}");
+        int text = TextRenderer.MeasureText(dialog.PrimaryButton.Text, dialog.PrimaryButton.Font).Width;
+        Check(dialog.PrimaryButton.ClientSize.Width >= text + 16,
+            $"button {dialog.PrimaryButton.ClientSize.Width} text {text}");
+        int errorText = TextRenderer.MeasureText(dialog.ErrorLabel.Text, dialog.ErrorLabel.Font).Width;
+        Check(dialog.ErrorLabel.ClientSize.Width >= errorText, $"error {dialog.ErrorLabel.ClientSize.Width} text {errorText}");
+        return Task.CompletedTask;
+    }
+
+    public static Task EncryptionLayoutFitsAtZoomAndMinimumSize()
+    {
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            using var temp = new TempDirectory();
+            var config = BackupConfig.Defaults(temp.Path);
+            config.ZoomPercent = 150;
+            using var form = new MainForm(config, new BackupService(), temp.Path,
+                null, new Version(1, 0, 0, 0), _ => true, () => false);
+            form.ShowRecentBackups();
+            form.Size = form.MinimumSize;
+            _ = form.Handle;
+            form.PerformLayout();
+            Application.DoEvents();
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
+            foreach (string name in new[] { "includeMods", "includeOrphans", "includePenumbra", "includeJustBackup", "includeDalamud", "encryptBackup" })
+            {
+                var option = Field<OptionCheckBox>(name);
+                Check(option.Height > 0, $"{name} height {option.Height}");
+                int s(int n) => UiDrawing.Scale(option, n);
+                int titleHeight = option.Height / 2 + s(3);
+                int detailHeight = option.Height - titleHeight + s(2);
+                using var detailFont = new Font(option.Font.FontFamily, Math.Max(8f, option.Font.Size - 1.5f), FontStyle.Regular);
+                int titleNeed = TextRenderer.MeasureText(option.Text, option.Font).Height;
+                int detailNeed = TextRenderer.MeasureText(option.Detail, detailFont).Height;
+                Check(titleHeight >= titleNeed && detailHeight >= detailNeed,
+                    $"{name} height {option.Height}, title {titleHeight}/{titleNeed}, detail {detailHeight}/{detailNeed}");
+            }
+            foreach (string name in new[] { "verifyBackup", "openReport", "decryptBackup", "revealBackup", "deleteBackup", "cleanUpBackups" })
+            {
+                var button = Field<ThemeButton>(name);
+                int text = TextRenderer.MeasureText(button.Text, button.Font).Width;
+                int pad = UiDrawing.Scale(button, 8);
+                Check(button.ClientSize.Width >= text + pad,
+                    $"{name} width {button.ClientSize.Width}, text {text} + {pad}");
+            }
+            return Task.CompletedTask;
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+    }
+
     public static Task HistoryDecryptEnablementFollowsSelection()
     {
         using var temp = new TempDirectory();
@@ -1041,6 +1105,11 @@ internal static class AppPresentationTests
         try { MainForm.ExtractReportToTemp(bad); } catch (InvalidDataException) { threw = true; }
         Assert.True(threw);
         return Task.CompletedTask;
+    }
+
+    static void Check(bool value, string message)
+    {
+        if (!value) throw new Exception(message);
     }
 
     static double Contrast(Color a, Color b)

@@ -31,13 +31,13 @@ internal sealed class BackupPasswordDialog : Form, IZoomFactorProvider
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
+        SuspendLayout();
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF((float)(96.0 / zoomFactor), (float)(96.0 / zoomFactor));
         ClientSize = new Size(460, mode == PasswordDialogMode.Create ? 340 : 290);
         BackColor = palette["Background"];
         Padding = new Padding(20);
         Font = fonts.Get(UiFontRole.Body);
-        SuspendLayout();
 
         bool create = mode == PasswordDialogMode.Create;
         var layout = new TableLayoutPanel
