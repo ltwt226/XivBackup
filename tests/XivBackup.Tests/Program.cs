@@ -61,6 +61,7 @@ internal static class Program
             ("Invalid data failure returns result and log", BackupTests.InvalidDataFailureReturnsResultAndLog),
             ("Palette uses plum and neutral tokens", AppPresentationTests.PaletteUsesExpectedTokens),
             ("Palette meets contrast requirements", AppPresentationTests.PaletteMeetsContrast),
+            ("UI fonts choose installed families with fallbacks", AppPresentationTests.UiFontsChooseInstalledFamiliesWithFallbacks),
             ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),
         };
         int failed = 0;

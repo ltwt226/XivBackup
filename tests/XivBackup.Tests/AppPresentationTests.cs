@@ -66,6 +66,24 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task UiFontsChooseInstalledFamiliesWithFallbacks()
+    {
+        static HashSet<string> Set(params string[] names) => new(names);
+        var all = UiFontCatalog.Resolve(Set("Segoe UI Variable Display", "Segoe UI Variable Text", "Cascadia Mono", "Segoe UI", "Consolas"));
+        Assert.Equal("Segoe UI Variable Display", all.Display);
+        Assert.Equal("Segoe UI Variable Text", all.Text);
+        Assert.Equal("Cascadia Mono", all.Mono);
+        var fallback = UiFontCatalog.Resolve(Set("Segoe UI", "Consolas"));
+        Assert.Equal("Segoe UI", fallback.Display);
+        Assert.Equal("Segoe UI", fallback.Text);
+        Assert.Equal("Consolas", fallback.Mono);
+        var partial = UiFontCatalog.Resolve(Set("Segoe UI Variable Display", "Segoe UI", "Consolas"));
+        Assert.Equal("Segoe UI Variable Display", partial.Display);
+        Assert.Equal("Segoe UI", partial.Text);
+        Assert.Equal("Consolas", partial.Mono);
+        return Task.CompletedTask;
+    }
+
     public static Task ProgressBarExposesAccessibleValue()
     {
         using var bar = new ThemeProgressBar { AccessibleName = "Backup progress" };
