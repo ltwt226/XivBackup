@@ -7,6 +7,8 @@ internal static class Program
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("Newer releases respect version boundaries", UpdateCheckerTests.NewerReleaseAndVersionBoundaries),
+            ("Installer digest is parsed and normalized", UpdateCheckerTests.InstallerDigestIsParsedAndNormalized),
+            ("Missing or malformed digest offers release only", UpdateCheckerTests.MissingOrMalformedDigestOffersReleaseOnly),
             ("Missing installer still offers release", UpdateCheckerTests.MissingInstallerStillOffersRelease),
             ("Invalid release and HTTP failures are reported", UpdateCheckerTests.InvalidReleaseAndHttpFailureAreErrors),
             ("Malformed installer asset is reported", UpdateCheckerTests.MalformedInstallerAssetIsAnError),
@@ -14,6 +16,8 @@ internal static class Program
             ("Download completes and reports progress", UpdateCheckerTests.DownloadCompletesAndReportsProgress),
             ("Canceled download removes partial file", UpdateCheckerTests.CanceledDownloadRemovesPartialFile),
             ("Download failures preserve existing files", UpdateCheckerTests.DownloadFailuresPreserveExistingFiles),
+            ("Download rejects digest mismatch", UpdateCheckerTests.DownloadRejectsDigestMismatch),
+            ("Download without digest is rejected", UpdateCheckerTests.DownloadWithoutDigestIsRejected),
             ("Null and blank config paths use defaults", ConfigTests.NullAndBlankPathsUseDefaults),
             ("Invalid data dir is a usage error", ConfigTests.InvalidDataDirIsUsageError),
             ("Fresh config defaults to system", ConfigTests.FreshConfigDefaultsToSystem),

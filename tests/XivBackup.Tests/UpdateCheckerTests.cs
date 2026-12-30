@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using XivBackup.Core;
 
@@ -6,9 +7,10 @@ namespace XivBackup.Tests;
 
 internal static class UpdateCheckerTests
 {
+    const string ReleaseDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const string Release = """
         {"tag_name":"v1.2.0","html_url":"https://github.com/ltwt226/XivBackup/releases/tag/v1.2.0",
-         "assets":[{"name":"XivBackup-Setup-win-x64.exe","browser_download_url":"https://github.com/ltwt226/XivBackup/releases/download/v1.2.0/XivBackup-Setup-win-x64.exe"}]}
+         "assets":[{"name":"XivBackup-Setup-win-x64.exe","browser_download_url":"https://github.com/ltwt226/XivBackup/releases/download/v1.2.0/XivBackup-Setup-win-x64.exe","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]}
         """;
 
     public static async Task NewerReleaseAndVersionBoundaries()
@@ -19,9 +21,39 @@ internal static class UpdateCheckerTests
         Assert.Equal(new Version(1, 2, 0, 0), release!.Version);
         Assert.Equal("https://github.com/ltwt226/XivBackup/releases/tag/v1.2.0", release.ReleaseUrl.ToString());
         Assert.True(release.InstallerUrl is not null);
+        Assert.Equal(ReleaseDigest, release.InstallerSha256);
         Assert.True(await checker.CheckAsync(new Version(1, 2, 0), default) is null);
         Assert.True(await checker.CheckAsync(new Version(1, 2, 0, 0), default) is null);
         Assert.True(await checker.CheckAsync(new Version(1, 2, 0, 1), default) is null);
+    }
+
+    public static async Task InstallerDigestIsParsedAndNormalized()
+    {
+        const string Digest = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+        string json = $$"""{"tag_name":"v2.0.0","html_url":"https://github.com/ltwt226/XivBackup/releases/tag/v2.0.0","assets":[{"name":"XivBackup-Setup-win-x64.exe","browser_download_url":"https://github.com/ltwt226/XivBackup/releases/download/v2.0.0/XivBackup-Setup-win-x64.exe","digest":"sha256:{{Digest}}"}]}""";
+        using var client = Client(json);
+        var release = await new UpdateChecker(client).CheckAsync(new Version(1, 0), default);
+        Assert.True(release?.InstallerUrl is not null);
+        Assert.Equal(Digest.ToLowerInvariant(), release!.InstallerSha256);
+    }
+
+    public static async Task MissingOrMalformedDigestOffersReleaseOnly()
+    {
+        string[] extras =
+        [
+            "", ",\"digest\":null", ",\"digest\":\"md5:abc\"", ",\"digest\":\"sha256:xyz\"",
+            ",\"digest\":\"sha256:" + new string('a', 63) + "\"", ",\"digest\":123"
+        ];
+        foreach (var extra in extras)
+        {
+            string json = $$"""{"tag_name":"v2.0.0","html_url":"https://github.com/ltwt226/XivBackup/releases/tag/v2.0.0","assets":[{"name":"XivBackup-Setup-win-x64.exe","browser_download_url":"https://github.com/ltwt226/XivBackup/releases/download/v2.0.0/XivBackup-Setup-win-x64.exe"{{extra}}}]}""";
+            using var client = Client(json);
+            var release = await new UpdateChecker(client).CheckAsync(new Version(1, 0), default);
+            Assert.True(release is not null);
+            Assert.True(release!.ReleaseUrl is not null);
+            Assert.True(release.InstallerUrl is null);
+            Assert.True(release.InstallerSha256 is null);
+        }
     }
 
     public static async Task MissingInstallerStillOffersRelease()
@@ -69,9 +101,10 @@ internal static class UpdateCheckerTests
         Assert.True(userAgent?.Contains("XivBackup", StringComparison.Ordinal) == true);
     }
 
-    static UpdateRelease DownloadRelease(bool hasInstaller = true) => new(new Version(1, 2, 0),
+    static UpdateRelease DownloadRelease(bool hasInstaller = true, string? sha256 = null) => new(new Version(1, 2, 0),
         new Uri("https://github.com/ltwt226/XivBackup/releases/tag/v1.2.0"),
-        hasInstaller ? new Uri("https://github.com/ltwt226/XivBackup/releases/download/v1.2.0/XivBackup-Setup-win-x64.exe") : null);
+        hasInstaller ? new Uri("https://github.com/ltwt226/XivBackup/releases/download/v1.2.0/XivBackup-Setup-win-x64.exe") : null,
+        hasInstaller ? sha256 ?? Convert.ToHexStringLower(SHA256.HashData([1, 2, 3])) : null);
 
     public static async Task DownloadCompletesAndReportsProgress()
     {
@@ -115,6 +148,28 @@ internal static class UpdateCheckerTests
             .DownloadInstallerAsync(DownloadRelease(), temp.Path, null, default));
         Assert.Equal("keep", File.ReadAllText(existing));
         Assert.Equal(1, Directory.GetFiles(temp.Path).Length);
+    }
+
+    public static async Task DownloadRejectsDigestMismatch()
+    {
+        using var temp = new TempDirectory();
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent([1, 2, 3]) }));
+        var wrong = Convert.ToHexStringLower(SHA256.HashData([4, 5, 6]));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new UpdateChecker(client)
+            .DownloadInstallerAsync(DownloadRelease(sha256: wrong), temp.Path, null, default));
+        Assert.Equal(0, Directory.GetFiles(temp.Path).Length);
+    }
+
+    public static async Task DownloadWithoutDigestIsRejected()
+    {
+        using var temp = new TempDirectory();
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent([1, 2, 3]) }));
+        var release = DownloadRelease() with { InstallerSha256 = null };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new UpdateChecker(client)
+            .DownloadInstallerAsync(release, temp.Path, null, default));
+        Assert.Equal(0, Directory.GetFiles(temp.Path).Length);
     }
 
     static HttpClient Client(string json, HttpStatusCode status = HttpStatusCode.OK) =>
