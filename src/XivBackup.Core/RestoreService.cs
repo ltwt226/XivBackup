@@ -31,6 +31,8 @@ public sealed class RestoreService
 
     internal Action<string>? BeforeApplyFile { get; set; }
     internal Action<string>? BeforeRollbackFile { get; set; }
+    internal Action? BeforeStaging { get; set; }
+    internal Action<string>? AfterStageFile { get; set; }
     internal DateTime? SnapshotTimestampOverride { get; set; }
 
     public RestorePreflightResult CheckPreflight(BackupArchive archive, string? xivLauncherDir, string? dataDir)
@@ -51,19 +53,39 @@ public sealed class RestoreService
             return new(false, $"XIVLauncher folder is not writable: {ex.Message}", []);
         }
         if (string.IsNullOrWhiteSpace(dataDir)) return new(false, "Data folder is empty.", []);
-        if (!probe.DirectoryExists(dataDir)) return new(false, $"Data folder not found: {dataDir}", []);
-        string snapshotRoot;
-        try { snapshotRoot = Path.Combine(Path.GetFullPath(dataDir), "snapshots"); }
+        string fullDataDir;
+        try { fullDataDir = Path.GetFullPath(dataDir); }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return new(false, $"Invalid data folder: {ex.Message}", []);
         }
+        if (File.Exists(fullDataDir)) return new(false, $"Data folder is not a folder: {fullDataDir}", []);
+        string snapshotRoot = Path.Combine(fullDataDir, "snapshots");
         if (File.Exists(snapshotRoot)) return new(false, $"Snapshots path is not a folder: {snapshotRoot}", []);
         try
         {
-            string writableRoot = Directory.Exists(snapshotRoot) ? snapshotRoot : dataDir;
-            if (!probe.CanWriteDirectory(writableRoot))
-                return new(false, $"Snapshots folder is not writable: {snapshotRoot}", []);
+            if (Directory.Exists(snapshotRoot))
+            {
+                if (!probe.CanWriteDirectory(snapshotRoot))
+                    return new(false, $"Snapshots folder is not writable: {snapshotRoot}", []);
+            }
+            else if (Directory.Exists(fullDataDir))
+            {
+                if (!probe.CanWriteDirectory(fullDataDir))
+                    return new(false, $"Snapshots folder is not writable: {snapshotRoot}", []);
+            }
+            else
+            {
+                string? ancestor = fullDataDir;
+                while (!string.IsNullOrEmpty(ancestor) && !Directory.Exists(ancestor))
+                {
+                    if (File.Exists(ancestor))
+                        return new(false, $"Cannot create data folder because a file exists at {ancestor}", []);
+                    ancestor = Path.GetDirectoryName(ancestor);
+                }
+                if (string.IsNullOrEmpty(ancestor) || !probe.DirectoryExists(ancestor) || !probe.CanWriteDirectory(ancestor))
+                    return new(false, $"Cannot create snapshots folder: {snapshotRoot}", []);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -111,21 +133,34 @@ public sealed class RestoreService
                 snapshotDir = null;
                 return Failed([RunningGameMessage], "Restore blocked while FFXIV or XIVLauncher is running.");
             }
+            BeforeStaging?.Invoke();
+            var targetErrors = RestorePathMapper.ValidateTargetTree(launcher, scope);
+            if (targetErrors.Count > 0)
+            {
+                TryDeleteDirectory(snapshotDir);
+                snapshotDir = null;
+                return Failed(targetErrors, "Restore blocked: restore target changed.");
+            }
             progress?.Report(new("Staging restore files..."));
             var staged = new List<(PlannedFile Plan, string TempPath)>();
             foreach (var item in plan.Where(p => p.Action != PlannedAction.Unchanged))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var stageErrors = RestorePathMapper.ValidateTarget(launcher, item.Source.TargetRelativePath);
+                if (stageErrors.Count > 0) throw new InvalidOperationException(string.Join(" ", stageErrors));
                 string? parent = Path.GetDirectoryName(item.TargetPath);
                 if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
                 string temp = Path.Combine(parent ?? launcher, ".xivbackup-restore-" + Guid.NewGuid().ToString("N") + ".tmp");
                 stagedTemps.Add(temp);
-                await using var input = archive.OpenEntry(item.Source.EntryName);
-                await using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                    65536, FileOptions.Asynchronous);
-                await input.CopyToAsync(output, 65536, cancellationToken);
-                await output.FlushAsync(cancellationToken);
+                await using (var input = archive.OpenEntry(item.Source.EntryName))
+                await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    65536, FileOptions.Asynchronous))
+                {
+                    await input.CopyToAsync(output, 65536, cancellationToken);
+                    await output.FlushAsync(cancellationToken);
+                }
                 staged.Add((item, temp));
+                AfterStageFile?.Invoke(temp);
             }
             progress?.Report(new("Applying restore..."));
             int added = 0, overwritten = 0;
@@ -134,6 +169,8 @@ public sealed class RestoreService
                 cancellationToken.ThrowIfCancellationRequested();
                 BeforeApplyFile?.Invoke(item.TargetPath);
                 cancellationToken.ThrowIfCancellationRequested();
+                var applyErrors = RestorePathMapper.ValidateTarget(launcher, item.Source.TargetRelativePath);
+                if (applyErrors.Count > 0) throw new InvalidOperationException(string.Join(" ", applyErrors));
                 File.Move(tempPath, item.TargetPath, overwrite: true);
                 stagedTemps.Remove(tempPath);
                 applied.Add(new(item, item.Action == PlannedAction.Overwrite));

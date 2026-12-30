@@ -24,8 +24,10 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
 
     BackupArchive? archive;
     CancellationTokenSource? operation;
+    Task? activeWork;
     string statusKind = "Muted";
-    bool busy, restoring, restoreCompleted, closingRequested, allowClose;
+    string? comparedPath;
+    bool busy, restoring, restoreCompleted, closeAfterOperation, allowClose, disposingDialog;
 
     public CompareRestoreDialog(ThemePalette palette, UiFonts fonts, double zoomFactor, string modsDir,
         string xivLauncherDir, string outputDir, string dataDir, string? initialBackupPath = null,
@@ -200,14 +202,15 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
         footer.Controls.Add(RestoreButton, 2, 0);
 
         BrowseButton.Click += (_, _) => Browse();
-        CompareButton.Click += async (_, _) => await StartCompareAsync();
-        RestoreButton.Click += async (_, _) => await StartRestoreAsync();
+        CompareButton.Click += (_, _) => BeginCompare();
+        RestoreButton.Click += (_, _) => BeginRestore();
         CloseButton.Click += (_, _) => RequestClose();
+        PathBox.TextChanged += (_, _) => OnPathChanged();
         PathBox.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
             e.SuppressKeyPress = true;
-            if (!busy) _ = StartCompareAsync();
+            BeginCompare();
         };
         CancelButton = CloseButton;
         AcceptButton = CompareButton;
@@ -275,10 +278,49 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
         PathBox.Enabled = !busy;
         BrowseButton.Enabled = !busy;
         CompareButton.Enabled = !busy;
-        RestoreButton.Enabled = !busy && !restoreCompleted && Comparison is { RestoreAvailable: true };
+        RestoreButton.Enabled = !busy && !restoreCompleted && Comparison is { RestoreAvailable: true } &&
+            comparedPath is not null &&
+            string.Equals(PathBox.Text.Trim(), comparedPath, StringComparison.OrdinalIgnoreCase);
         CloseButton.Text = busy ? (restoring ? "Cancel restore" : "Cancel") : "Close";
         CloseButton.AccessibleName = busy ? "Cancel current operation" : "Close compare and restore";
     }
+
+    void BeginCompare()
+    {
+        if (busy || disposingDialog) return;
+        Track(StartCompareAsync());
+    }
+
+    void BeginRestore()
+    {
+        if (busy || disposingDialog) return;
+        Track(StartRestoreAsync());
+    }
+
+    void Track(Task task)
+    {
+        activeWork = task;
+        if (task.IsCompleted)
+        {
+            activeWork = null;
+            return;
+        }
+        _ = task.ContinueWith(t =>
+        {
+            if (ReferenceEquals(activeWork, t)) activeWork = null;
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    void OnPathChanged()
+    {
+        if (busy || disposedOrDisposing()) return;
+        if (comparedPath is null) return;
+        if (string.Equals(PathBox.Text.Trim(), comparedPath, StringComparison.OrdinalIgnoreCase)) return;
+        ResetComparison();
+        SetStatus("Backup path changed. Select Compare to compare it.", "Muted");
+    }
+
+    bool disposedOrDisposing() => disposingDialog || IsDisposed || Disposing;
 
     void SetBusy(bool value, bool restore)
     {
@@ -297,6 +339,7 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
     {
         DisposeArchive();
         Comparison = null;
+        comparedPath = null;
         restoreCompleted = false;
         ResultText.Text = "";
         UpdateActions();
@@ -306,8 +349,9 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
     {
         if (ReferenceEquals(operation, source)) operation = null;
         source.Dispose();
-        if (closingRequested && !IsDisposed && !Disposing)
+        if (closeAfterOperation && !restoring && !disposingDialog && !IsDisposed && !Disposing)
         {
+            closeAfterOperation = false;
             allowClose = true;
             if (IsHandleCreated) BeginInvoke(new Action(Close));
             else Close();
@@ -318,7 +362,6 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
     {
         if (busy)
         {
-            closingRequested = true;
             operation?.Cancel();
             return;
         }
@@ -333,8 +376,8 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
             return;
         }
         e.Cancel = true;
-        closingRequested = true;
         operation?.Cancel();
+        if (!restoring) closeAfterOperation = true;
     }
 
     static bool IsExpectedException(Exception ex) => ex is BackupPasswordRequiredException or BackupPasswordException or
@@ -343,19 +386,22 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
 
     async Task StartCompareAsync()
     {
-        if (busy) return;
+        if (busy || disposingDialog) return;
         string path = PathBox.Text.Trim();
         if (path.Length == 0)
         {
+            ResetComparison();
             SetStatus("Choose a backup ZIP first.", "Failed");
             return;
         }
         if (!File.Exists(path))
         {
+            ResetComparison();
             SetStatus("Backup ZIP not found: " + path, "Failed");
             return;
         }
         ResetComparison();
+        closeAfterOperation = false;
         SetBusy(true, restore: false);
         var source = new CancellationTokenSource();
         operation = source;
@@ -368,17 +414,18 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
             opened = await CompareRestoreFlow.OpenArchiveAsync(path, (_, error) => PromptPassword(fileName, error), token);
             if (opened is null)
             {
-                if (!token.IsCancellationRequested && !IsDisposed && !Disposing)
+                if (!token.IsCancellationRequested && !disposedOrDisposing())
                     SetStatus("Comparison canceled.", "Muted");
                 return;
             }
             token.ThrowIfCancellationRequested();
             var result = await Task.Run(() => BackupComparer.CompareAsync(opened, modsDir, xivLauncherDir, token), token);
             token.ThrowIfCancellationRequested();
-            if (IsDisposed || Disposing) return;
+            if (disposedOrDisposing()) return;
             archive = opened;
             opened = null;
             Comparison = result;
+            comparedPath = path;
             restoreCompleted = false;
             ResultText.Text = CompareTextFormatter.FormatComparison(result, fileName);
             ResultText.SelectionStart = 0;
@@ -388,11 +435,11 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (!IsDisposed && !Disposing) SetStatus("Comparison canceled.", "Muted");
+            if (!disposedOrDisposing()) SetStatus("Comparison canceled.", "Muted");
         }
         catch (Exception ex) when (IsExpectedException(ex))
         {
-            if (!token.IsCancellationRequested && !IsDisposed && !Disposing)
+            if (!token.IsCancellationRequested && !disposedOrDisposing())
             {
                 ResetComparison();
                 SetStatus(ex.Message, "Failed");
@@ -402,14 +449,17 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
         finally
         {
             opened?.Dispose();
-            if (!IsDisposed && !Disposing) SetBusy(false, restore: false);
+            if (!disposedOrDisposing()) SetBusy(false, restore: false);
             FinishOperation(source);
         }
     }
 
     async Task StartRestoreAsync()
     {
-        if (busy || archive is null || Comparison is not { RestoreAvailable: true } || restoreCompleted) return;
+        if (busy || archive is null || comparedPath is null || Comparison is not { RestoreAvailable: true } || restoreCompleted)
+            return;
+        string backupPath = comparedPath;
+        closeAfterOperation = false;
         SetBusy(true, restore: true);
         var source = new CancellationTokenSource();
         operation = source;
@@ -423,11 +473,11 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
             {
                 string fatal = preflight.FatalReason ?? "Restore cannot start.";
                 SetStatus(fatal, "Failed");
-                if (!closingRequested && !IsDisposed && !Disposing)
+                if (!disposedOrDisposing())
                     MessageBox.Show(this, fatal, "Restore blocked", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            string fileName = Path.GetFileName(PathBox.Text.Trim());
+            string fileName = Path.GetFileName(backupPath);
             string components = $"Penumbra files: {Comparison.Scope.PenumbraFileCount}\r\n" +
                 $"Dalamud config: {(Comparison.Scope.IncludesDalamud ? "included" : "not included")}";
             string snapshotRoot = Path.Combine(dataDir, "snapshots");
@@ -438,7 +488,7 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
                 $"A safety snapshot will be saved under {snapshotRoot} before any files change.\r\n\r\n" +
                 "Mod folders and JustBackup archives are not restored.\r\n" +
                 "Close FFXIV and XIVLauncher before restoring.";
-            if (closingRequested) return;
+            if (disposingDialog) return;
             if (MessageBox.Show(this, message, "Restore backup", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             {
@@ -448,60 +498,72 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
             SetStatus("Restoring...", "Running");
             var progress = new Progress<RestoreProgress>(p =>
             {
-                if (!token.IsCancellationRequested && !IsDisposed && !Disposing && !closingRequested)
+                if (!token.IsCancellationRequested && !disposedOrDisposing())
                     SetStatus(p.Message, "Running");
             });
-            var result = await Task.Run(() => restoreService.RestoreAsync(archive, PathBox.Text.Trim(), xivLauncherDir,
+            var result = await Task.Run(() => restoreService.RestoreAsync(archive, backupPath, xivLauncherDir,
                 dataDir, progress, token), token);
-            if (IsDisposed || Disposing) return;
+            if (disposedOrDisposing()) return;
             string resultText = CompareTextFormatter.FormatRestoreResult(result);
             ResultText.AppendText(Environment.NewLine + Environment.NewLine + resultText + Environment.NewLine);
             if (result.Outcome == RestoreOutcome.Success)
             {
                 restoreCompleted = true;
                 SetStatus("Restore complete.", "Success");
-                if (!closingRequested)
-                    MessageBox.Show(this, resultText, "Restore backup", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, resultText, "Restore backup", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else if (result.Outcome == RestoreOutcome.Canceled)
             {
                 SetStatus("Restore canceled.", "Warnings");
-                if (!closingRequested)
-                    MessageBox.Show(this, resultText, "Restore canceled", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, resultText, "Restore canceled", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             else
             {
                 SetStatus(result.RollbackAttempted && result.RollbackSucceeded
                     ? "Restore failed; changes were rolled back." : "Restore failed.", "Failed");
-                if (!closingRequested)
-                    MessageBox.Show(this, resultText, "Restore failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, resultText, "Restore failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (!IsDisposed && !Disposing) SetStatus("Restore canceled.", "Muted");
+            if (!disposedOrDisposing()) SetStatus("Restore canceled.", "Muted");
         }
         catch (Exception ex) when (IsExpectedException(ex))
         {
-            if (!token.IsCancellationRequested && !IsDisposed && !Disposing)
+            if (!token.IsCancellationRequested && !disposedOrDisposing())
             {
                 SetStatus(ex.Message, "Failed");
-                if (!closingRequested)
-                    MessageBox.Show(this, ex.Message, "Restore failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, ex.Message, "Restore failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
         finally
         {
-            if (!IsDisposed && !Disposing) SetBusy(false, restore: false);
+            if (!disposedOrDisposing()) SetBusy(false, restore: false);
             FinishOperation(source);
         }
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !disposingDialog)
         {
+            disposingDialog = true;
             operation?.Cancel();
+            var work = activeWork;
+            if (work is not null && !work.IsCompleted)
+            {
+                while (!work.IsCompleted)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(5);
+                }
+            }
+            if (work is not null)
+            {
+                try { work.GetAwaiter().GetResult(); }
+                catch (Exception) { }
+                if (ReferenceEquals(activeWork, work)) activeWork = null;
+            }
             operation?.Dispose();
             operation = null;
             DisposeArchive();

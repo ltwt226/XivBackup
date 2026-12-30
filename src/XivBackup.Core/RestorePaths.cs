@@ -84,42 +84,47 @@ public static class RestorePathMapper
     {
         var errors = new List<string>();
         if (string.IsNullOrWhiteSpace(xivLauncherDir) || scope.Files.Count == 0) return errors;
-        string root;
+        foreach (var file in scope.Files)
+            errors.AddRange(ValidateTarget(xivLauncherDir, file.TargetRelativePath));
+        return errors;
+    }
+
+    public static IReadOnlyList<string> ValidateTarget(string xivLauncherDir, string targetRelativePath)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(xivLauncherDir)) return errors;
+        string root, target;
         try { root = Path.GetFullPath(xivLauncherDir); }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             errors.Add($"Invalid XIVLauncher folder: {ex.Message}");
             return errors;
         }
-        foreach (var file in scope.Files)
+        try { target = ResolveTarget(root, targetRelativePath); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or PathTooLongException)
         {
-            string target;
-            try { target = ResolveTarget(root, file.TargetRelativePath); }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or PathTooLongException)
+            errors.Add(ex.Message);
+            return errors;
+        }
+        string relative = Path.GetRelativePath(root, target);
+        string[] segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+        string current = root;
+        foreach (string segment in segments)
+        {
+            current = Path.Combine(current, segment);
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(current); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { break; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                errors.Add(ex.Message);
-                continue;
+                errors.Add($"Cannot inspect restore target {current}: {ex.Message}");
+                break;
             }
-            string relative = Path.GetRelativePath(root, target);
-            string[] segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-                StringSplitOptions.RemoveEmptyEntries);
-            string current = root;
-            foreach (string segment in segments)
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
             {
-                current = Path.Combine(current, segment);
-                FileAttributes attributes;
-                try { attributes = File.GetAttributes(current); }
-                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { break; }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                    errors.Add($"Cannot inspect restore target {current}: {ex.Message}");
-                    break;
-                }
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    errors.Add($"Restore target is a link or junction: {current}");
-                    break;
-                }
+                errors.Add($"Restore target is a link or junction: {current}");
+                break;
             }
         }
         return errors;

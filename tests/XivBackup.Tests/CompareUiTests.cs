@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO.Compression;
@@ -243,6 +244,160 @@ internal static class CompareUiTests
             }
         }
         finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+    }
+
+    static bool PumpUntil(Func<bool> condition, int timeoutMs = 5000)
+    {
+        long deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition() && Environment.TickCount64 < deadline)
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+        return condition();
+    }
+
+    public static async Task CompareRestoreDialogPathChangeInvalidatesComparison()
+    {
+        using var temp = new TempDirectory();
+        string modsDir = Path.Combine(temp.Path, "mods");
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string output = Path.Combine(temp.Path, "out");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(modsDir); Directory.CreateDirectory(launcher);
+        Directory.CreateDirectory(output); Directory.CreateDirectory(dataDir);
+        string backup1 = Path.Combine(output, "first.zip");
+        string backup2 = Path.Combine(output, "second.zip");
+        await TestBackups.WriteAsync(backup1, TestBackups.Text("penumbra/Penumbra.json", "{}"));
+        await TestBackups.WriteAsync(backup2, TestBackups.Text("penumbra/Penumbra/collections/a.json", "{}"));
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        try
+        {
+            using var fonts = new UiFonts();
+            using var dialog = new CompareRestoreDialog(ThemePalette.For("Light"), fonts, 1.0,
+                modsDir, launcher, output, dataDir, backup1);
+            _ = dialog.Handle;
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var start = typeof(CompareRestoreDialog).GetMethod("StartCompareAsync", flags)!;
+            var task = (Task)start.Invoke(dialog, null)!;
+            Assert.True(PumpUntil(() => task.IsCompleted));
+            if (task.IsFaulted) throw task.Exception!;
+            Assert.True(dialog.Comparison is not null);
+            Assert.True(dialog.RestoreButton.Enabled);
+            string? compared = (string?)typeof(CompareRestoreDialog).GetField("comparedPath", flags)?.GetValue(dialog);
+            Assert.Equal(backup1, compared);
+
+            dialog.PathBox.Text = backup2;
+            Assert.True(dialog.Comparison is null);
+            Assert.True(!dialog.RestoreButton.Enabled);
+            Assert.Equal("", dialog.ResultText.Text);
+            dialog.PathBox.Text = backup1;
+            Assert.True(dialog.Comparison is null);
+            Assert.True(!dialog.RestoreButton.Enabled);
+
+            File.Delete(backup1);
+            var missingTask = (Task)start.Invoke(dialog, null)!;
+            Assert.True(PumpUntil(() => missingTask.IsCompleted));
+            if (missingTask.IsFaulted) throw missingTask.Exception!;
+            Assert.True(dialog.Comparison is null && !dialog.RestoreButton.Enabled);
+            Assert.True(dialog.StatusLabel.Text.Contains("not found", StringComparison.OrdinalIgnoreCase));
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+    }
+
+    public static Task CompareRestoreDialogCancelAndCloseState()
+    {
+        using var temp = new TempDirectory();
+        string modsDir = Path.Combine(temp.Path, "mods");
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string output = Path.Combine(temp.Path, "out");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(modsDir); Directory.CreateDirectory(launcher);
+        Directory.CreateDirectory(output); Directory.CreateDirectory(dataDir);
+        using var fonts = new UiFonts();
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        void Set(CompareRestoreDialog dialog, string name, object? value) =>
+            typeof(CompareRestoreDialog).GetField(name, flags)!.SetValue(dialog, value);
+        object? Get(CompareRestoreDialog dialog, string name) =>
+            typeof(CompareRestoreDialog).GetField(name, flags)!.GetValue(dialog);
+
+        using var restoreDialog = new CompareRestoreDialog(ThemePalette.For("Light"), fonts, 1.0,
+            modsDir, launcher, output, dataDir);
+        var restoreCts = new CancellationTokenSource();
+        Set(restoreDialog, "busy", true);
+        Set(restoreDialog, "restoring", true);
+        Set(restoreDialog, "operation", restoreCts);
+        typeof(CompareRestoreDialog).GetMethod("UpdateActions", flags)!.Invoke(restoreDialog, null);
+        Assert.Equal("Cancel restore", restoreDialog.CloseButton.Text);
+        typeof(CompareRestoreDialog).GetMethod("RequestClose", flags)!.Invoke(restoreDialog, null);
+        Assert.True(restoreCts.IsCancellationRequested);
+        Assert.True(!(bool)Get(restoreDialog, "closeAfterOperation")!);
+        Assert.True(!restoreDialog.IsDisposed);
+        var restoreClosing = new FormClosingEventArgs(CloseReason.UserClosing, false);
+        typeof(CompareRestoreDialog).GetMethod("OnFormClosing", flags, null,
+            [typeof(object), typeof(FormClosingEventArgs)], null)!
+            .Invoke(restoreDialog, [null, restoreClosing]);
+        Assert.True(restoreClosing.Cancel);
+        Assert.True(!(bool)Get(restoreDialog, "closeAfterOperation")!);
+        Set(restoreDialog, "busy", false);
+        Set(restoreDialog, "restoring", false);
+
+        using var compareDialog = new CompareRestoreDialog(ThemePalette.For("Light"), fonts, 1.0,
+            modsDir, launcher, output, dataDir);
+        var compareCts = new CancellationTokenSource();
+        Set(compareDialog, "busy", true);
+        Set(compareDialog, "restoring", false);
+        Set(compareDialog, "operation", compareCts);
+        typeof(CompareRestoreDialog).GetMethod("UpdateActions", flags)!.Invoke(compareDialog, null);
+        Assert.Equal("Cancel", compareDialog.CloseButton.Text);
+        var compareClosing = new FormClosingEventArgs(CloseReason.UserClosing, false);
+        typeof(CompareRestoreDialog).GetMethod("OnFormClosing", flags, null,
+            [typeof(object), typeof(FormClosingEventArgs)], null)!
+            .Invoke(compareDialog, [null, compareClosing]);
+        Assert.True(compareClosing.Cancel);
+        Assert.True(compareCts.IsCancellationRequested);
+        Assert.True((bool)Get(compareDialog, "closeAfterOperation")!);
+        Set(compareDialog, "busy", false);
+        return Task.CompletedTask;
+    }
+
+    public static Task CompareRestoreDialogDisposeWaitsForActiveWork()
+    {
+        using var temp = new TempDirectory();
+        string modsDir = Path.Combine(temp.Path, "mods");
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string output = Path.Combine(temp.Path, "out");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(modsDir); Directory.CreateDirectory(launcher);
+        Directory.CreateDirectory(output); Directory.CreateDirectory(dataDir);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var fonts = new UiFonts();
+        var dialog = new CompareRestoreDialog(ThemePalette.For("Light"), fonts, 1.0, modsDir, launcher, output, dataDir);
+        var cts = new CancellationTokenSource();
+        bool completed = false;
+        using var started = new ManualResetEventSlim(false);
+        Task work = Task.Run(async () =>
+        {
+            started.Set();
+            try { await Task.Delay(Timeout.Infinite, cts.Token); }
+            catch (OperationCanceledException) { }
+            await Task.Delay(100);
+            completed = true;
+        });
+        started.Wait(5000);
+        typeof(CompareRestoreDialog).GetField("busy", flags)!.SetValue(dialog, true);
+        typeof(CompareRestoreDialog).GetField("restoring", flags)!.SetValue(dialog, true);
+        typeof(CompareRestoreDialog).GetField("operation", flags)!.SetValue(dialog, cts);
+        typeof(CompareRestoreDialog).GetField("activeWork", flags)!.SetValue(dialog, work);
+        var watch = Stopwatch.StartNew();
+        dialog.Dispose();
+        watch.Stop();
+        Assert.True(completed);
+        Assert.True(watch.ElapsedMilliseconds >= 50);
+        Assert.True(dialog.IsDisposed);
+        fonts.Dispose();
+        return Task.CompletedTask;
     }
 
     public static Task MainFormCompareRestoreButtonConfiguredAndFits()

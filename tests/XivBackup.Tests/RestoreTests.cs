@@ -605,6 +605,279 @@ internal static class RestoreTests
         AssertNoRestoreTemps(launcher);
     }
 
+    static void CreateJunction(string linkPath, string targetPath)
+    {
+        var start = Process.Start(new ProcessStartInfo("cmd.exe")
+        {
+            ArgumentList = { "/c", "mklink", "/J", linkPath, targetPath },
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        })!;
+        string error = start.StandardError.ReadToEnd();
+        start.WaitForExit();
+        if (start.ExitCode != 0) throw new Exception("Could not create test junction: " + error);
+    }
+
+    public static async Task RestoreCreatesMissingDataFolder()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        Directory.CreateDirectory(launcher);
+        string dataDir = Path.Combine(temp.Path, "missing-parent", "nested-data");
+        Assert.True(!Directory.Exists(dataDir));
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath, ("penumbra/Penumbra/collections/a.json", "new"));
+        var probe = new FakeProbe();
+        var service = new RestoreService(probe);
+        var result = await RestoreAsync(service, backupPath, launcher, dataDir, probe);
+        Assert.Equal(RestoreOutcome.Success, result.Outcome);
+        Assert.True(result.SnapshotPath is not null && Directory.Exists(result.SnapshotPath));
+        Assert.True(result.SnapshotPath!.StartsWith(Path.Combine(Path.GetFullPath(dataDir), "snapshots"),
+            StringComparison.OrdinalIgnoreCase));
+        Assert.True(File.Exists(Path.Combine(result.SnapshotPath!, "snapshot.json")));
+        Assert.Equal("new", ReadTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "collections", "a.json")));
+
+        string blockedRoot = Path.Combine(temp.Path, "blocked-file");
+        File.WriteAllText(blockedRoot, "not a folder");
+        using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+        var blocked = service.CheckPreflight(archive, launcher, Path.Combine(blockedRoot, "data"));
+        Assert.True(!blocked.CanRestore);
+        Assert.True(blocked.FatalReason!.Contains("data folder", StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static async Task RestoreRejectsInvalidMappingArchiveWithoutWrites()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(launcher);
+        Directory.CreateDirectory(dataDir);
+        string backupPath = Path.Combine(temp.Path, "invalid-mapping.zip");
+        await TestBackups.WriteAsync(backupPath,
+            TestBackups.Text("penumbra/Penumbra/valid.json", "should-not-write"),
+            TestBackups.Text("penumbra/notes.txt", "unsupported"),
+            TestBackups.Text("penumbra/Penumbra/../escape.json", "traversal"),
+            TestBackups.Text("penumbra/Penumbra/a.json", "a"),
+            TestBackups.Text("penumbra/Penumbra/A.json", "A"));
+        var probe = new FakeProbe();
+        var service = new RestoreService(probe);
+        using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+        var preflight = service.CheckPreflight(archive, launcher, dataDir);
+        Assert.True(!preflight.CanRestore);
+        Assert.True(preflight.FatalReason!.Contains("Unsupported Penumbra entry"));
+        var result = await service.RestoreAsync(archive, backupPath, launcher, dataDir, null, default);
+        Assert.Equal(RestoreOutcome.Failed, result.Outcome);
+        Assert.True(result.Errors.Any(e => e.Contains("Unsupported Penumbra entry") || e.Contains("Unsafe Penumbra entry")));
+        Assert.True(!File.Exists(Path.Combine(launcher, "pluginConfigs", "Penumbra", "valid.json")));
+        Assert.True(!File.Exists(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json")));
+        Assert.True(!File.Exists(Path.Combine(launcher, "pluginConfigs", "escape.json")));
+        Assert.True(!File.Exists(Path.Combine(launcher, "escape.json")));
+        Assert.Equal(0, SnapshotFolderCount(dataDir));
+        AssertNoRestoreTemps(launcher);
+    }
+
+    public static async Task RestoreRejectsTargetFileReparsePoint()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string outside = Path.Combine(temp.Path, "outside");
+        Directory.CreateDirectory(outside);
+        WriteTempFile(Path.Combine(outside, "keep.txt"), "outside");
+        string penumbraDir = Path.Combine(launcher, "pluginConfigs", "Penumbra");
+        Directory.CreateDirectory(penumbraDir);
+        string targetJunction = Path.Combine(penumbraDir, "a.json");
+        CreateJunction(targetJunction, outside);
+        try
+        {
+            string backupPath = Path.Combine(temp.Path, "backup.zip");
+            await WriteBackupAsync(backupPath, ("penumbra/Penumbra/a.json", "overwrite"));
+            var probe = new FakeProbe();
+            var service = new RestoreService(probe);
+            using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+            var preflight = service.CheckPreflight(archive, launcher, dataDir);
+            Assert.True(!preflight.CanRestore);
+            Assert.True(preflight.FatalReason!.Contains("link or junction", StringComparison.OrdinalIgnoreCase));
+            var result = await service.RestoreAsync(archive, backupPath, launcher, dataDir, null, default);
+            Assert.Equal(RestoreOutcome.Failed, result.Outcome);
+            Assert.Equal("outside", ReadTempFile(Path.Combine(outside, "keep.txt")));
+            Assert.True(result.SnapshotPath is null);
+            Assert.Equal(0, SnapshotFolderCount(dataDir));
+        }
+        finally
+        {
+            if (Directory.Exists(targetJunction)) Directory.Delete(targetJunction);
+        }
+    }
+
+    public static async Task RestoreSnapshotCopyFailureLeavesTargetsUntouched()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string target = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json"), "old");
+        string locked = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "stray.txt"), "locked");
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath, ("penumbra/Penumbra/a.json", "new"));
+        var probe = new FakeProbe();
+        var service = new RestoreService(probe) { SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5) };
+        using (var handle = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+            var result = await service.RestoreAsync(archive, backupPath, launcher, dataDir, null, default);
+            Assert.Equal(RestoreOutcome.Failed, result.Outcome);
+            Assert.True(result.SnapshotPath is null);
+            Assert.Equal(0, SnapshotFolderCount(dataDir));
+            Assert.Equal("old", ReadTempFile(target));
+        }
+        AssertNoRestoreTemps(launcher);
+    }
+
+    public static async Task RestoreSnapshotsOnlyAffectedComponents()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra.json"), "old-penumbra");
+        WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json"), "old-a");
+        WriteTempFile(Path.Combine(launcher, "dalamudConfig.json"), "old-dalamud");
+        string penumbraBackup = Path.Combine(temp.Path, "penumbra-backup.zip");
+        await WriteBackupAsync(penumbraBackup, ("penumbra/Penumbra/a.json", "new-a"));
+        var probe = new FakeProbe();
+        var penumbraService = new RestoreService(probe) { SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5) };
+        var penumbraResult = await RestoreAsync(penumbraService, penumbraBackup, launcher, dataDir, probe);
+        Assert.Equal(RestoreOutcome.Success, penumbraResult.Outcome);
+        Assert.True(File.Exists(Path.Combine(penumbraResult.SnapshotPath!, "pluginConfigs", "Penumbra.json")));
+        Assert.True(File.Exists(Path.Combine(penumbraResult.SnapshotPath!, "pluginConfigs", "Penumbra", "a.json")));
+        Assert.True(!File.Exists(Path.Combine(penumbraResult.SnapshotPath!, "dalamudConfig.json")));
+
+        string launcher2 = Path.Combine(temp.Path, "launcher2");
+        string dataDir2 = Path.Combine(temp.Path, "data2");
+        Directory.CreateDirectory(dataDir2);
+        WriteTempFile(Path.Combine(launcher2, "pluginConfigs", "Penumbra.json"), "old-penumbra");
+        WriteTempFile(Path.Combine(launcher2, "dalamudConfig.json"), "old-dalamud");
+        string dalamudBackup = Path.Combine(temp.Path, "dalamud-backup.zip");
+        await WriteBackupAsync(dalamudBackup, ("dalamud/dalamudConfig.json", "new-dalamud"));
+        var dalamudService = new RestoreService(probe) { SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5) };
+        var dalamudResult = await RestoreAsync(dalamudService, dalamudBackup, launcher2, dataDir2, probe);
+        Assert.Equal(RestoreOutcome.Success, dalamudResult.Outcome);
+        Assert.True(File.Exists(Path.Combine(dalamudResult.SnapshotPath!, "dalamudConfig.json")));
+        Assert.True(!File.Exists(Path.Combine(dalamudResult.SnapshotPath!, "pluginConfigs", "Penumbra.json")));
+    }
+
+    public static async Task RestoreCancellationMidStagingCleansPartialTemps()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(launcher);
+        Directory.CreateDirectory(dataDir);
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath,
+            ("penumbra/Penumbra/a.json", "new-a"),
+            ("penumbra/Penumbra/b.json", "new-b"));
+        var probe = new FakeProbe();
+        using var cts = new CancellationTokenSource();
+        bool staged = false;
+        var service = new RestoreService(probe)
+        {
+            SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5),
+            AfterStageFile = _ => { staged = true; cts.Cancel(); }
+        };
+        using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+        var result = await service.RestoreAsync(archive, backupPath, launcher, dataDir, null, cts.Token);
+        Assert.Equal(RestoreOutcome.Canceled, result.Outcome);
+        Assert.True(staged);
+        Assert.True(result.SnapshotPath is null);
+        Assert.Equal(0, SnapshotFolderCount(dataDir));
+        Assert.True(!File.Exists(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json")));
+        Assert.True(!File.Exists(Path.Combine(launcher, "pluginConfigs", "Penumbra", "b.json")));
+        AssertNoRestoreTemps(launcher);
+    }
+
+    public static async Task RestoreRevalidatesTargetsBeforeStaging()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string outside = Path.Combine(temp.Path, "outside");
+        Directory.CreateDirectory(outside);
+        WriteTempFile(Path.Combine(outside, "keep.txt"), "outside");
+        string penumbraDir = Path.Combine(launcher, "pluginConfigs", "Penumbra");
+        Directory.CreateDirectory(Path.GetDirectoryName(penumbraDir)!);
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath, ("penumbra/Penumbra/a.json", "new"));
+        var probe = new FakeProbe();
+        bool injected = false;
+        var service = new RestoreService(probe)
+        {
+            SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5),
+            BeforeStaging = () =>
+            {
+                if (injected) return;
+                injected = true;
+                CreateJunction(penumbraDir, outside);
+            }
+        };
+        try
+        {
+            using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+            var result = await service.RestoreAsync(archive, backupPath, launcher, dataDir, null, default);
+            Assert.Equal(RestoreOutcome.Failed, result.Outcome);
+            Assert.True(injected);
+            Assert.True(result.SnapshotPath is null);
+            Assert.True(result.Errors.Any(e => e.Contains("link or junction", StringComparison.OrdinalIgnoreCase)));
+            Assert.Equal(0, SnapshotFolderCount(dataDir));
+            Assert.True(!File.Exists(Path.Combine(outside, "a.json")));
+            Assert.Equal("outside", ReadTempFile(Path.Combine(outside, "keep.txt")));
+            AssertNoRestoreTemps(launcher);
+        }
+        finally { if (Directory.Exists(penumbraDir)) Directory.Delete(penumbraDir); }
+    }
+
+    public static async Task RestoreRevalidatesTargetBeforeApplyMove()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string outside = Path.Combine(temp.Path, "outside");
+        Directory.CreateDirectory(outside);
+        string targetFile = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json"), "old");
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath, ("penumbra/Penumbra/a.json", "new"));
+        var probe = new FakeProbe();
+        string? junction = null;
+        var service = new RestoreService(probe)
+        {
+            SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5),
+            BeforeApplyFile = path =>
+            {
+                File.Delete(path);
+                junction = path;
+                CreateJunction(path, outside);
+            }
+        };
+        try
+        {
+            using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+            var result = await service.RestoreAsync(archive, backupPath, launcher, dataDir, null, default);
+            Assert.Equal(RestoreOutcome.Failed, result.Outcome);
+            Assert.True(result.Errors.Any(e => e.Contains("link or junction", StringComparison.OrdinalIgnoreCase)));
+            Assert.True(!File.Exists(Path.Combine(outside, "a.json")));
+            Assert.True(result.SnapshotPath is null);
+            Assert.Equal(0, SnapshotFolderCount(dataDir));
+            AssertNoRestoreTemps(launcher);
+        }
+        finally { if (junction is not null && Directory.Exists(junction)) Directory.Delete(junction); }
+    }
+
     public static async Task SnapshotSkipsReparsePointDirectories()
     {
         using var temp = new TempDirectory();
