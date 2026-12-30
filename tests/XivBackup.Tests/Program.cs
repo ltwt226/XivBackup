@@ -7,6 +7,14 @@ internal static class Program
     {
         var tests = new (string Name, Func<Task> Run)[]
         {
+            ("Restore path mapping rejects unsafe entries", CompareTests.MappingMapsPenumbraAndDalamudAndRejectsUnsafeOrDuplicateEntries),
+            ("Mod manifest parser reads and rejects", CompareTests.ManifestParserReadsRenderedInventoryAndRejectsInvalid),
+            ("Compare reports folder metadata and collection changes", CompareTests.CompareReportsAddedRemovedMetadataAndCollectionChanges),
+            ("Rename pairing uses exact then possible matches", CompareTests.RenamesPairExactThenPossibleAndRejectAmbiguousOrSparse),
+            ("Missing or malformed manifest keeps restore scope", CompareTests.MissingManifestOrMalformedManifestStillReturnsRestoreScope),
+            ("Mapping errors keep mod diff but disable restore", CompareTests.MappingErrorsKeepModDiffButDisableRestore),
+            ("Missing current folders warn and compare empty", CompareTests.MissingCurrentFoldersWarnAndCompareAgainstEmpty),
+            ("Compare honors cancellation and encrypted archives", CompareTests.CompareHonorsCancellationAndOpensEncryptedArchive),
             ("Newer releases respect version boundaries", UpdateCheckerTests.NewerReleaseAndVersionBoundaries),
             ("Installer digest is parsed and normalized", UpdateCheckerTests.InstallerDigestIsParsedAndNormalized),
             ("Missing or malformed digest offers release only", UpdateCheckerTests.MissingOrMalformedDigestOffersReleaseOnly),
