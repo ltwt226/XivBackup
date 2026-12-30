@@ -83,6 +83,7 @@ internal static class RenderingTests
         Assert.True(guide.Contains("## 1. Guided restore (Penumbra and Dalamud)"));
         Assert.True(guide.Contains("## 2. Restore FFXIV Game Settings & Plugin Configs (JustBackup)"));
         Assert.True(guide.Contains("## 6. Verify a backup"));
+        Assert.True(guide.Contains("manifest/mods.html"));
         return Task.CompletedTask;
     }
 

@@ -19,7 +19,7 @@ internal sealed partial class MainForm : Form
     readonly TableLayoutPanel rootLayout;
     readonly TableLayoutPanel feedback;
     readonly TextBox mods = new(), launcher = new(), justBackup = new(), archive = new(), output = new();
-    readonly OptionCheckBox includeMods = new() { Text = "Mod manifest", Detail = "mods.md and mods.json", ConnectorBelow = true };
+    readonly OptionCheckBox includeMods = new() { Text = "Mod manifest", Detail = "mods.md, mods.json and mods.html", ConnectorBelow = true };
     readonly OptionCheckBox includePenumbra = new() { Text = "Penumbra state", Detail = "Collections and settings" };
     readonly OptionCheckBox includeOrphans = new() { Text = "Orphaned entries", Detail = "Include uninstalled mods", Indented = true, ConnectorFromAbove = true };
     readonly OptionCheckBox includeJustBackup = new() { Text = "JustBackup archive", Detail = "Latest .zip or .7z" };
