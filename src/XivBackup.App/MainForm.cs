@@ -27,11 +27,14 @@ internal sealed partial class MainForm : Form
     readonly StatusMark statusMark = new() { Dock = DockStyle.Fill };
     readonly ThemeProgressBar progress = new() { Dock = DockStyle.Fill, Height = 4, AccessibleName = "Backup progress", Visible = false };
     readonly ThemedLogTextBox log = new() { Tag = "log", AccessibleName = "Activity log output", BorderStyle = BorderStyle.None, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.None, Dock = DockStyle.Fill };
+    readonly ThemeButton activityToggle = new() { Text = "Show", Dock = DockStyle.Fill };
+    readonly Label activityHint = new() { Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new(8, 0, 8, 0) };
+    TableLayoutPanel? activityBody;
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;
     CancellationTokenSource? cancellation;
     Task<BackupResult>? active;
-    bool closing, allowClose;
+    bool closing, allowClose, activityExpanded;
 
     public MainForm(BackupConfig config, BackupService service, string dataDir, UpdateChecker? checker = null,
         Version? currentVersion = null, Func<string, bool>? launchInstaller = null, Func<bool?>? isWindowsDark = null)
@@ -73,7 +76,6 @@ internal sealed partial class MainForm : Form
         header.Controls.Add(theme, 3, 0);
         InitializeUpdateControls(header, rootLayout);
         checkUpdates.TabIndex = 0;
-        updateBanner.TabIndex = 1;
 
         var workspace = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = new(0, 0, 0, 12), Padding = new(16, 12, 16, 12), TabIndex = 2 };
         rootLayout.Controls.Add(workspace, 0, 2);
@@ -164,6 +166,41 @@ internal sealed partial class MainForm : Form
         run.Margin = new(16, 6, 0, 6); run.Font = fonts.BodyStrong; run.TabIndex = 0;
         actions.Controls.Add(run, 1, 0);
 
+        var activityPanel = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, TabIndex = 4 };
+        rootLayout.Controls.Add(activityPanel, 0, 4);
+        var activityLayout = Grid(1, 2); activityLayout.Tag = "surface"; activityLayout.Dock = DockStyle.Fill; activityLayout.Margin = Padding.Empty; activityLayout.TabIndex = 0;
+        activityLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
+        activityLayout.RowStyles.Add(new(SizeType.Absolute, 44));
+        activityLayout.RowStyles.Add(new(SizeType.Percent, 100));
+        activityPanel.Controls.Add(activityLayout);
+        var activityHeader = Grid(4, 1); activityHeader.Tag = "surface"; activityHeader.Dock = DockStyle.Fill; activityHeader.Margin = Padding.Empty; activityHeader.Padding = new(16, 0, 8, 0); activityHeader.TabIndex = 0;
+        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 120));
+        activityHeader.ColumnStyles.Add(new(SizeType.Percent, 100));
+        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 100));
+        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 72));
+        activityHeader.RowStyles.Add(new(SizeType.Percent, 100));
+        activityLayout.Controls.Add(activityHeader, 0, 0);
+        activityHeader.Controls.Add(new Label { Text = "Activity log", Font = fonts.Section, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty }, 0, 0);
+        activityHeader.Controls.Add(activityHint, 1, 0);
+        openLog.Font = fonts.BodyStrong; openLog.AccessibleName = "Open Log"; openLog.Margin = new(4, 6, 4, 6); openLog.TabIndex = 0;
+        activityHeader.Controls.Add(openLog, 2, 0);
+        activityToggle.Font = fonts.BodyStrong; activityToggle.AccessibleName = "Show activity log"; activityToggle.Margin = new(4, 6, 4, 6); activityToggle.TabIndex = 1;
+        activityHeader.Controls.Add(activityToggle, 3, 0);
+        activityBody = Grid(1, 2); activityBody.Tag = "surface"; activityBody.Dock = DockStyle.Fill; activityBody.Margin = Padding.Empty; activityBody.TabIndex = 1;
+        activityBody.ColumnStyles.Add(new(SizeType.Percent, 100));
+        activityBody.RowStyles.Add(new(SizeType.Absolute, 1));
+        activityBody.RowStyles.Add(new(SizeType.Percent, 100));
+        activityLayout.Controls.Add(activityBody, 0, 1);
+        activityBody.Controls.Add(new Panel { Tag = "hairline", Dock = DockStyle.Fill, Margin = Padding.Empty }, 0, 0);
+        var logLayout = Grid(2, 1); logLayout.Tag = "log"; logLayout.Dock = DockStyle.Fill; logLayout.Margin = Padding.Empty; logLayout.Padding = new(12, 8, 6, 8); logLayout.TabIndex = 0;
+        logLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
+        logLayout.ColumnStyles.Add(new(SizeType.Absolute, 12));
+        logLayout.RowStyles.Add(new(SizeType.Percent, 100));
+        activityBody.Controls.Add(logLayout, 0, 1);
+        log.TabIndex = 0;
+        logLayout.Controls.Add(log, 0, 0);
+        logLayout.Controls.Add(new LogScrollBar(log) { Dock = DockStyle.Fill, Margin = Padding.Empty }, 1, 0);
+
         status.Font = fonts.BodyStrong;
         log.Font = fonts.Log;
         theme.Click += (_, _) => ToggleTheme();
@@ -187,8 +224,12 @@ internal sealed partial class MainForm : Form
             }
         };
         openLog.Click += (_, _) => OpenPath(lastLog);
+        activityToggle.Click += (_, _) => SetActivityExpanded(!activityExpanded);
+        log.TextChanged += (_, _) => UpdateActivityHint();
+        Resize += (_, _) => UpdateActivityHeight();
         FormClosing += OnClosing;
         ApplyTheme();
+        SetActivityExpanded(false);
     }
 
     static TableLayoutPanel Grid(int cols, int rows) => new() { ColumnCount = cols, RowCount = rows, GrowStyle = TableLayoutPanelGrowStyle.FixedSize, Margin = Padding.Empty };
@@ -263,6 +304,31 @@ internal sealed partial class MainForm : Form
         feedback.RowStyles[1].Height = visible ? 4 : 0;
     }
 
+    void SetActivityExpanded(bool expanded)
+    {
+        activityExpanded = expanded;
+        activityBody!.Visible = expanded;
+        activityHint.Visible = !expanded;
+        activityToggle.Text = expanded ? "Hide" : "Show";
+        activityToggle.AccessibleName = expanded ? "Hide activity log" : "Show activity log";
+        UpdateActivityHint();
+        UpdateActivityHeight();
+    }
+
+    void UpdateActivityHint() =>
+        activityHint.Text = log.TextLength == 0
+            ? "Run a backup to see progress and log output."
+            : "Show to view the activity log.";
+
+    void UpdateActivityHeight()
+    {
+        if (rootLayout is null) return;
+        if (!activityExpanded) { rootLayout.RowStyles[4].Height = 44; return; }
+        int body = UiLayout.ExpandedLogBodyHeight(ClientSize.Height,
+            updateRoot is not null && updateRoot.RowStyles[1].Height > 0, DeviceDpi / 96.0);
+        rootLayout.RowStyles[4].Height = 44 + body;
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing) { tips.Dispose(); fonts.Dispose(); }
@@ -303,6 +369,7 @@ internal sealed partial class MainForm : Form
         var snapshot = ReadConfig();
         try { ConfigStore.Save(dataDir, snapshot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { MessageBox.Show(this, ex.Message, "Cannot save settings", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        SetActivityExpanded(true);
         log.Clear(); lastLog = lastZip = ""; openLog.Enabled = false; run.Enabled = false;
         ShowBackupProgress(true);
         progress.SetState(true); SetStatus("Running", "Starting backup...");

@@ -62,6 +62,7 @@ internal static class Program
             ("Palette uses plum and neutral tokens", AppPresentationTests.PaletteUsesExpectedTokens),
             ("Palette meets contrast requirements", AppPresentationTests.PaletteMeetsContrast),
             ("UI fonts choose installed families with fallbacks", AppPresentationTests.UiFontsChooseInstalledFamiliesWithFallbacks),
+            ("Expanded log body follows height budget", AppPresentationTests.ExpandedLogBodyFollowsHeightBudget),
             ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),
         };
         int failed = 0;

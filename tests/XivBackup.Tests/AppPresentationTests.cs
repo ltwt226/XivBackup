@@ -84,6 +84,18 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task ExpandedLogBodyFollowsHeightBudget()
+    {
+        Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(681, false, 1.0));
+        Assert.Equal(113, UiLayout.ExpandedLogBodyHeight(681, true, 1.0));
+        Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(760, true, 1.0));
+        Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(1200, true, 1.0));
+        Assert.Equal(72, UiLayout.ExpandedLogBodyHeight(500, true, 1.0));
+        Assert.Equal(170, UiLayout.ExpandedLogBodyHeight(1022, true, 1.5));
+        Assert.Equal(216, UiLayout.ExpandedLogBodyHeight(1022, false, 1.5));
+        return Task.CompletedTask;
+    }
+
     public static Task ProgressBarExposesAccessibleValue()
     {
         using var bar = new ThemeProgressBar { AccessibleName = "Backup progress" };
