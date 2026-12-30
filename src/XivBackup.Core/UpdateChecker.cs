@@ -1,10 +1,11 @@
 using System.Globalization;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace XivBackup.Core;
 
-public sealed record UpdateRelease(Version Version, Uri ReleaseUrl, Uri? InstallerUrl);
+public sealed record UpdateRelease(Version Version, Uri ReleaseUrl, Uri? InstallerUrl, string? InstallerSha256 = null);
 public sealed record UpdateDownloadProgress(long BytesReceived, long? TotalBytes);
 
 public sealed class UpdateChecker(HttpClient client)
@@ -30,17 +31,18 @@ public sealed class UpdateChecker(HttpClient client)
                 throw new InvalidDataException("The release information is invalid.");
 
             Uri? installer = null;
+            string? installerDigest = null;
             foreach (var asset in assets.EnumerateArray())
             {
                 if (asset.ValueKind != JsonValueKind.Object || !TryString(asset, "name", out var name) || name != InstallerName) continue;
                 if (!TryUrl(asset, "browser_download_url", out var url))
                     throw new InvalidDataException("The installer information is invalid.");
-                installer = url;
+                if (TryDigest(asset, out var digest)) { installer = url; installerDigest = digest; }
                 break;
             }
 
             var normalized = new Version(current.Major, current.Minor, Math.Max(0, current.Build), Math.Max(0, current.Revision));
-            return version > normalized ? new UpdateRelease(version, page!, installer) : null;
+            return version > normalized ? new UpdateRelease(version, page!, installer, installerDigest) : null;
         }
         catch (JsonException ex) { throw new InvalidDataException("The release information is invalid.", ex); }
     }
@@ -48,7 +50,8 @@ public sealed class UpdateChecker(HttpClient client)
     public async Task<string> DownloadInstallerAsync(UpdateRelease release, string directory,
         IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)
     {
-        if (release.InstallerUrl is null) throw new InvalidOperationException("This release has no Windows installer.");
+        if (release.InstallerUrl is null || release.InstallerSha256 is null)
+            throw new InvalidOperationException("This release has no verified Windows installer.");
         using var request = new HttpRequestMessage(HttpMethod.Get, release.InstallerUrl);
         request.Headers.UserAgent.ParseAdd("XivBackup");
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -63,6 +66,7 @@ public sealed class UpdateChecker(HttpClient client)
             await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
                 created = true;
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var buffer = new byte[81920];
                 long received = 0;
                 while (true)
@@ -71,11 +75,15 @@ public sealed class UpdateChecker(HttpClient client)
                     int count = await input.ReadAsync(buffer, cancellationToken);
                     if (count == 0) break;
                     await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                    hash.AppendData(buffer, 0, count);
                     received += count;
                     progress?.Report(new(received, total));
                 }
                 if (received == 0 || (total.HasValue && received != total.Value))
                     throw new InvalidDataException("The installer download was incomplete.");
+                var actual = Convert.ToHexStringLower(hash.GetHashAndReset());
+                if (!actual.Equals(release.InstallerSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The installer digest did not match the expected SHA-256 value.");
             }
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(partial, destination);
@@ -100,6 +108,19 @@ public sealed class UpdateChecker(HttpClient client)
     {
         url = null;
         return TryString(element, property, out var value) && Uri.TryCreate(value, UriKind.Absolute, out url) && url.Scheme == Uri.UriSchemeHttps;
+    }
+
+    static bool TryDigest(JsonElement asset, out string digest)
+    {
+        digest = "";
+        if (!asset.TryGetProperty("digest", out var value) || value.ValueKind != JsonValueKind.String) return false;
+        var text = value.GetString() ?? "";
+        const string prefix = "sha256:";
+        if (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var hex = text[prefix.Length..];
+        if (hex.Length != 64 || !hex.All(Uri.IsHexDigit)) return false;
+        digest = hex.ToLowerInvariant();
+        return true;
     }
 
     static bool TryVersion(string tag, out Version version)

@@ -15,6 +15,9 @@ public static class ConfigStore
         {
             var config = JsonSerializer.Deserialize<BackupConfig>(File.ReadAllText(path), Options) ?? defaults;
             config.Theme = BackupConfig.NormalizeTheme(config.Theme);
+            if (string.IsNullOrWhiteSpace(config.ModsDir)) config.ModsDir = defaults.ModsDir;
+            if (string.IsNullOrWhiteSpace(config.XIVLauncherDir)) config.XIVLauncherDir = defaults.XIVLauncherDir;
+            if (string.IsNullOrWhiteSpace(config.JustBackupDir)) config.JustBackupDir = defaults.JustBackupDir;
             if (string.IsNullOrWhiteSpace(config.OutputDir)) config.OutputDir = defaults.OutputDir;
             if (string.IsNullOrWhiteSpace(config.LogDir)) config.LogDir = defaults.LogDir;
             return config;

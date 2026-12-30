@@ -10,5 +10,8 @@
     <ApplicationIcon>Assets\XivBackup.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../XivBackup.Core/XivBackup.Core.csproj" /></ItemGroup>
-  <ItemGroup><InternalsVisibleTo Include="XivBackup.UiSmoke" /></ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="XivBackup.UiSmoke" />
+    <InternalsVisibleTo Include="XivBackup.Tests" />
+  </ItemGroup>
 </Project>

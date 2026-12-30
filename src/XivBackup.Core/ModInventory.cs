@@ -4,13 +4,15 @@ namespace XivBackup.Core;
 
 public static class ModInventory
 {
-    public static Inventory Scan(string modsDir, PenumbraState state, Action<string> warn)
+    public static Inventory Scan(string modsDir, PenumbraState state, Action<string> warn, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         List<ModEntry> mods = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
         int warnings = 0;
         foreach (var dir in Directory.EnumerateDirectories(modsDir).OrderBy(Path.GetFileName, StringComparer.Ordinal))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var folder = Path.GetFileName(dir);
             seen.Add(folder);
             string name = "", author = "", version = "", description = "", website = "", warning = "";

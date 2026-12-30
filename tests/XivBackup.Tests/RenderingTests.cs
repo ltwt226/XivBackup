@@ -46,4 +46,39 @@ internal static class RenderingTests
         finally { CultureInfo.CurrentCulture = old; }
         return Task.CompletedTask;
     }
+
+    public static Task ReportFormattingIsCultureIndependent()
+    {
+        var old = CultureInfo.CurrentCulture;
+        try
+        {
+            var report = new BackupReport(new DateTime(2026, 1, 2, 3, 4, 5), "mods", "launcher", "out.zip",
+                1, 0, 0, 0, false, null, [], [], 1.234);
+            foreach (var culture in new[] { "th-TH", "de-DE" })
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+                var text = ReportRenderer.Render(report);
+                Assert.True(text.Contains("Generated: 2026-01-02 03:04:05"));
+                Assert.True(text.Contains("Duration (before final zip verification): 1.23s"));
+                Assert.True(!text.Contains("2569"));
+            }
+        }
+        finally { CultureInfo.CurrentCulture = old; }
+        return Task.CompletedTask;
+    }
+
+    public static Task ManifestHtmlIsEscaped()
+    {
+        var inv = new Inventory(
+            [new("Folder", "<b>Name</b> & Co", "Author", "1", "Desc", "https://x/?a=1&b=2",
+                [new("<i>Default</i>", true, 1)], "OK", "")],
+            [new("<script>x</script>", [new("C\r\nD", false, 0)])], 1, 0);
+        var md = ManifestRenderer.Markdown(inv, new DateTime(2026, 1, 2, 3, 4, 5), true);
+        Assert.True(md.Contains("&lt;b&gt;Name&lt;/b&gt; &amp; Co"));
+        Assert.True(md.Contains("https://x/?a=1&amp;b=2"));
+        Assert.True(md.Contains("&lt;i&gt;Default&lt;/i&gt; (On, Prio 1)"));
+        Assert.True(md.Contains("C<br>D"));
+        Assert.True(!md.Contains("<b>") && !md.Contains("<i>") && !md.Contains("<script>"));
+        return Task.CompletedTask;
+    }
 }

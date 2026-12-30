@@ -89,4 +89,43 @@ internal static class ConfigTests
         Assert.True(!File.ReadAllText(Path.Combine(temp.Path, "config.json")).Contains("Override"));
         return Task.CompletedTask;
     }
+    public static Task NullAndBlankPathsUseDefaults()
+    {
+        using var temp = new TempDirectory();
+        var defaults = BackupConfig.Defaults(temp.Path);
+        foreach (var json in new[]
+        {
+            """{"ModsDir":null,"XIVLauncherDir":null,"JustBackupDir":null,"OutputDir":null,"LogDir":null}""",
+            """{"ModsDir":" ","XIVLauncherDir":"","JustBackupDir":"  ","OutputDir":"","LogDir":" "}"""
+        })
+        {
+            File.WriteAllText(Path.Combine(temp.Path, "config.json"), json);
+            var loaded = ConfigStore.Load(temp.Path);
+            Assert.Equal(defaults.ModsDir, loaded.ModsDir);
+            Assert.Equal(defaults.XIVLauncherDir, loaded.XIVLauncherDir);
+            Assert.Equal(defaults.JustBackupDir, loaded.JustBackupDir);
+            Assert.Equal(defaults.OutputDir, loaded.OutputDir);
+            Assert.Equal(defaults.LogDir, loaded.LogDir);
+        }
+        return Task.CompletedTask;
+    }
+    public static Task InvalidDataDirIsUsageError()
+    {
+        using var temp = new TempDirectory();
+        string[] invalid =
+        [
+            "C:\\bad:dir", "C:\\bad<dir", "C:\\bad|dir", "C:\\bad*dir",
+            Path.Combine(temp.Path, "CON"), new string('a', 40000)
+        ];
+        foreach (var path in invalid)
+        {
+            bool rejected = false;
+            try { LaunchOptions.Parse(["--data-dir", path], temp.Path); }
+            catch (ArgumentException ex) { rejected = ex.Message.Contains("Usage:"); }
+            Assert.True(rejected);
+        }
+        var valid = Path.Combine(temp.Path, "My Data.v1");
+        Assert.Equal(Path.GetFullPath(valid), LaunchOptions.Parse(["--data-dir", valid], temp.Path).DataDir);
+        return Task.CompletedTask;
+    }
 }

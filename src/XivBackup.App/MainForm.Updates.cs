@@ -9,7 +9,7 @@ internal sealed partial class MainForm
     readonly ThemeButton updateAction = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     readonly Label updateMessage = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = Padding.Empty };
     readonly TableLayoutPanel updateBanner = Grid(2, 2);
-    readonly ThemeProgressBar updateProgress = new() { Dock = DockStyle.Fill, Margin = Padding.Empty, Visible = false };
+    readonly ThemeProgressBar updateProgress = new() { Dock = DockStyle.Fill, Margin = Padding.Empty, Visible = false, AccessibleName = "Update download progress" };
     TableLayoutPanel? updateRoot;
     HttpClient? updateHttpClient;
     UpdateChecker updateChecker = null!;

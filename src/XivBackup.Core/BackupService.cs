@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace XivBackup.Core;
@@ -5,6 +6,11 @@ namespace XivBackup.Core;
 public sealed record BackupProgress(string Message);
 public sealed record BackupResult(string Status, int ExitCode, string? ZipPath, string? LogPath,
     string SummaryMessage, int WarningCount, int ErrorCount, double DurationSeconds);
+public sealed class BackupCanceledException(string? logPath, Exception innerException, CancellationToken token)
+    : OperationCanceledException("Backup canceled.", innerException, token)
+{
+    public string? LogPath { get; } = logPath;
+}
 
 public sealed class BackupService
 {
@@ -32,14 +38,14 @@ public sealed class BackupService
             if (!preflight.CanProceed) throw new IOException(preflight.FatalReason);
 
             var generated = DateTime.Now;
-            var name = $"FFXIV-Backup-{generated:yyyy-MM-dd_HHmmss}.zip";
+            var name = $"FFXIV-Backup-{generated.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture)}.zip";
             List<ArchiveItem> items = [];
             void Text(string entry, string content) => items.Add(new(entry, Content: Encoding.UTF8.GetBytes(content), Required: true));
             PenumbraState state = new();
             if ((config.IncludePenumbra || config.IncludeMods) && Directory.Exists(config.XIVLauncherDir))
             {
                 Progress("Reading Penumbra collections...");
-                state = PenumbraReader.Read(config.XIVLauncherDir, Warn);
+                state = PenumbraReader.Read(config.XIVLauncherDir, Warn, cancellationToken);
             }
             if (config.IncludePenumbra)
                 foreach (var raw in state.RawFiles) items.Add(new("penumbra/" + raw.RelativePath, raw.SourcePath));
@@ -48,11 +54,11 @@ public sealed class BackupService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Progress("Scanning mod metadata...");
-                inventory = ModInventory.Scan(config.ModsDir, state, Warn);
+                inventory = ModInventory.Scan(config.ModsDir, state, Warn, cancellationToken);
                 Text("manifest/mods.md", ManifestRenderer.Markdown(inventory, generated, config.IncludeOrphans));
                 Text("manifest/mods.json", ManifestRenderer.Json(inventory, generated, config.IncludeOrphans));
             }
-            if (config.IncludeDalamud)
+            if (config.IncludeDalamud && !string.IsNullOrWhiteSpace(config.XIVLauncherDir))
             {
                 var dalamud = Path.Combine(config.XIVLauncherDir, "dalamudConfig.json");
                 if (File.Exists(dalamud)) items.Add(new("dalamud/dalamudConfig.json", dalamud));
@@ -81,12 +87,12 @@ public sealed class BackupService
             return new(log.Warnings.Count == 0 ? "Success" : "Warnings", log.Warnings.Count == 0 ? 0 : 1,
                 result.Path, log.Path, $"Backup saved to {result.Path}", log.Warnings.Count, log.Errors.Count, watch.Elapsed.TotalSeconds);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
             log?.Write("WARN", "Backup canceled.");
-            throw;
+            throw new BackupCanceledException(log?.Path, ex, cancellationToken);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or InvalidDataException or NotSupportedException or System.Security.SecurityException or System.Text.Json.JsonException)
         {
             log?.Write("ERROR", ex.Message);
             return new("Failed", 2, null, log?.Path, ex.Message, log?.Warnings.Count ?? 0, log?.Errors.Count ?? 1, watch.Elapsed.TotalSeconds);

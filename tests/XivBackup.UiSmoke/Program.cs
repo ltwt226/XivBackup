@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using XivBackup.App;
@@ -78,8 +79,10 @@ internal static class Program
                 if (scenario == "offline") throw new HttpRequestException("Simulated offline response.");
                 string tag = scenario == "current" ? "v1.0.0" : "v1.2.0";
                 string page = $"https://github.com/ltwt226/XivBackup/releases/tag/{tag}";
+                var releaseBytes = new byte[scenario == "slow" ? 1024 * 1024 : 32];
+                string digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(releaseBytes));
                 var assets = scenario == "missing" ? Array.Empty<object>() :
-                    new object[] { new { name = "XivBackup-Setup-win-x64.exe", browser_download_url = "https://github.com/example/setup.exe" } };
+                    new object[] { new { name = "XivBackup-Setup-win-x64.exe", browser_download_url = "https://github.com/example/setup.exe", digest } };
                 string json = JsonSerializer.Serialize(new { tag_name = tag, html_url = page, assets });
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
             }

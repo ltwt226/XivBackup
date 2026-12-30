@@ -2,11 +2,14 @@ namespace XivBackup.Tests;
 
 internal static class Program
 {
+    [STAThread]
     static async Task<int> Main()
     {
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("Newer releases respect version boundaries", UpdateCheckerTests.NewerReleaseAndVersionBoundaries),
+            ("Installer digest is parsed and normalized", UpdateCheckerTests.InstallerDigestIsParsedAndNormalized),
+            ("Missing or malformed digest offers release only", UpdateCheckerTests.MissingOrMalformedDigestOffersReleaseOnly),
             ("Missing installer still offers release", UpdateCheckerTests.MissingInstallerStillOffersRelease),
             ("Invalid release and HTTP failures are reported", UpdateCheckerTests.InvalidReleaseAndHttpFailureAreErrors),
             ("Malformed installer asset is reported", UpdateCheckerTests.MalformedInstallerAssetIsAnError),
@@ -14,6 +17,10 @@ internal static class Program
             ("Download completes and reports progress", UpdateCheckerTests.DownloadCompletesAndReportsProgress),
             ("Canceled download removes partial file", UpdateCheckerTests.CanceledDownloadRemovesPartialFile),
             ("Download failures preserve existing files", UpdateCheckerTests.DownloadFailuresPreserveExistingFiles),
+            ("Download rejects digest mismatch", UpdateCheckerTests.DownloadRejectsDigestMismatch),
+            ("Download without digest is rejected", UpdateCheckerTests.DownloadWithoutDigestIsRejected),
+            ("Null and blank config paths use defaults", ConfigTests.NullAndBlankPathsUseDefaults),
+            ("Invalid data dir is a usage error", ConfigTests.InvalidDataDirIsUsageError),
             ("Fresh config defaults to system", ConfigTests.FreshConfigDefaultsToSystem),
             ("Legacy config defaults to system", ConfigTests.LegacyConfigDefaultsToSystem),
             ("Invalid theme defaults to system", ConfigTests.InvalidThemeDefaultsToSystem),
@@ -28,10 +35,14 @@ internal static class Program
             ("Windows registry value interpretation", ThemeTests.WindowsRegistryValueInterpretation),
             ("Unicode folders and orphans", InventoryTests.UnicodeFoldersAndOrphans),
             ("Invalid metadata remains listed", InventoryTests.InvalidMetadataIsAnEntryWarning),
+            ("Inventory scans honor cancellation", InventoryTests.ScansHonorCancellation),
             ("Manifest preserves timestamp and nested arrays", RenderingTests.ManifestCompatibility),
             ("Manifest arrays and timestamps are culture independent", RenderingTests.ArrayShapesAndCulture),
+            ("Report formatting is culture independent", RenderingTests.ReportFormattingIsCultureIndependent),
+            ("Manifest HTML is escaped", RenderingTests.ManifestHtmlIsEscaped),
             ("JustBackup selects newest and honors override", DiscoveryTests.LatestAndOverride),
             ("JustBackup uses configured fallback without changing settings", DiscoveryTests.ConfiguredArchiveFallback),
+            ("Blank launcher skips relative JustBackup settings", DiscoveryTests.BlankLauncherSkipsRelativeJustBackupSettings),
             ("Preflight creates output and rejects failures", DiscoveryTests.OutputPreflight),
             ("ZIP skips unopened optional files and reports actual entries", BackupTests.OptionalSource),
             ("ZIP aborts on midstream and verification failures", BackupTests.FailureCleanup),
@@ -44,6 +55,12 @@ internal static class Program
             ("Report reflects written archive and collision filename", BackupTests.ReportUsesWrittenArchiveAndFilename),
             ("Midstream cancellation removes partial output", BackupTests.MidstreamCancellation),
             ("Collision during verification retries with the correct report name", BackupTests.CollisionDuringVerification),
+            ("ZIP and log names are culture independent", BackupTests.ZipAndLogNamesAreCultureIndependent),
+            ("Blank launcher avoids relative Dalamud config reads", BackupTests.BlankLauncherDoesNotReadRelativeDalamudConfig),
+            ("Canceled run carries log path", BackupTests.CanceledRunCarriesLogPath),
+            ("Invalid data failure returns result and log", BackupTests.InvalidDataFailureReturnsResultAndLog),
+            ("Palette input borders meet contrast", AppPresentationTests.PaletteInputBordersMeetContrast),
+            ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
