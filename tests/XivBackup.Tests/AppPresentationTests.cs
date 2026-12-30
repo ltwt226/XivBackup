@@ -336,6 +336,29 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task HistoryLayoutUsesSlackAboveWorkspaceMinimum()
+    {
+        var h1 = UiLayout.CalculateHistoryHeights(760, false, true, 1.0);
+        Assert.Equal(324, h1.WorkspaceRowHeight);
+        Assert.Equal(252, h1.LogBodyHeight);
+        var h2 = UiLayout.CalculateHistoryHeights(760, true, true, 1.0);
+        Assert.Equal(324, h2.WorkspaceRowHeight);
+        Assert.Equal(192, h2.LogBodyHeight);
+        var h3 = UiLayout.CalculateHistoryHeights(681, true, true, 1.0);
+        Assert.Equal(324, h3.WorkspaceRowHeight);
+        Assert.Equal(113, h3.LogBodyHeight);
+        var h4 = UiLayout.CalculateHistoryHeights(1408, false, true, 1.0);
+        Assert.Equal(576, h4.WorkspaceRowHeight);
+        Assert.Equal(320, h4.LogBodyHeight);
+        var collapsed = UiLayout.CalculateHistoryHeights(760, false, false, 1.0);
+        Assert.Equal(576, collapsed.WorkspaceRowHeight);
+        Assert.Equal(0, collapsed.LogBodyHeight);
+        var scaled = UiLayout.CalculateHistoryHeights(1140, false, true, 1.5);
+        Assert.Equal(486, scaled.WorkspaceRowHeight);
+        Assert.Equal(378, scaled.LogBodyHeight);
+        return Task.CompletedTask;
+    }
+
     public static Task FormUsesBoundedContentColumn()
     {
         using var temp = new TempDirectory();

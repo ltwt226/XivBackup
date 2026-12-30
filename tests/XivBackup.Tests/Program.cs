@@ -99,6 +99,7 @@ internal static class Program
             ("Expanded log body follows height budget", AppPresentationTests.ExpandedLogBodyFollowsHeightBudget),
             ("Scaled layout metrics follow DPI", AppPresentationTests.ScaledLayoutMetricsFollowDpi),
             ("Bounded layout heights limit stretch", AppPresentationTests.BoundedLayoutHeightsLimitStretch),
+            ("History layout uses slack above workspace minimum", AppPresentationTests.HistoryLayoutUsesSlackAboveWorkspaceMinimum),
             ("Form uses bounded content column", AppPresentationTests.FormUsesBoundedContentColumn),
             ("Form uses DPI auto scaling", AppPresentationTests.FormUsesDpiAutoScaling),
             ("Activity content clips to panel outline", AppPresentationTests.ActivityContentClipsToPanelOutline),

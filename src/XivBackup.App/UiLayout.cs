@@ -38,4 +38,15 @@ internal static class UiLayout
         int body = baseBody + Math.Min(workspaceBeforeCap - maxRow, tallMax - baseBody);
         return new LayoutHeights(maxRow, body);
     }
+
+    public static LayoutHeights CalculateHistoryHeights(int clientHeight, bool noticeVisible, bool historyExpanded, double dpiScale)
+    {
+        int budget = Math.Max(0, clientHeight - Scaled(184 + (noticeVisible ? 60 : 0), dpiScale));
+        int maxRow = Scaled(WorkspaceMaximumHeight + WorkspaceMarginHeight, dpiScale);
+        if (!historyExpanded) return new LayoutHeights(Math.Min(budget, maxRow), 0);
+        int available = clientHeight - Scaled(196 + (noticeVisible ? 60 : 0), dpiScale) -
+            Scaled(WorkspaceMinimumHeight, dpiScale);
+        int body = Math.Clamp(available, Scaled(LogBodyMinHeight, dpiScale), Scaled(LogBodyTallMaxHeight, dpiScale));
+        return new LayoutHeights(Math.Min(Math.Max(0, budget - body), maxRow), body);
+    }
 }
