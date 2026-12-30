@@ -15,6 +15,7 @@ public static class ConfigStore
         {
             var config = JsonSerializer.Deserialize<BackupConfig>(File.ReadAllText(path), Options) ?? defaults;
             config.Theme = BackupConfig.NormalizeTheme(config.Theme);
+            config.ZoomPercent = BackupConfig.NormalizeZoomPercent(config.ZoomPercent);
             if (string.IsNullOrWhiteSpace(config.ModsDir)) config.ModsDir = defaults.ModsDir;
             if (string.IsNullOrWhiteSpace(config.XIVLauncherDir)) config.XIVLauncherDir = defaults.XIVLauncherDir;
             if (string.IsNullOrWhiteSpace(config.JustBackupDir)) config.JustBackupDir = defaults.JustBackupDir;
@@ -31,6 +32,7 @@ public static class ConfigStore
     {
         Directory.CreateDirectory(dataDir);
         config.Theme = BackupConfig.NormalizeTheme(config.Theme);
+        config.ZoomPercent = BackupConfig.NormalizeZoomPercent(config.ZoomPercent);
         File.WriteAllText(Path.Combine(dataDir, "config.json"), JsonSerializer.Serialize(config, Options));
     }
 }

@@ -86,6 +86,212 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task UiFontsScaleWithZoom()
+    {
+        using var normal = new UiFonts();
+        using var zoomed = new UiFonts(1.5);
+        using var compact = new UiFonts(0.8);
+        Assert.True(Math.Abs(normal.Title.Size - 15f) < 0.001f);
+        Assert.True(Math.Abs(zoomed.Title.Size / normal.Title.Size - 1.5f) < 0.001f);
+        Assert.True(Math.Abs(zoomed.Body.Size / normal.Body.Size - 1.5f) < 0.001f);
+        Assert.True(Math.Abs(zoomed.Path.Size / normal.Path.Size - 1.5f) < 0.001f);
+        Assert.True(Math.Abs(compact.Log.Size / normal.Log.Size - 0.8f) < 0.001f);
+        Assert.True(zoomed.Get(UiFontRole.BodyStrong).Size > normal.Get(UiFontRole.BodyStrong).Size);
+        return Task.CompletedTask;
+    }
+
+    public static Task FontPointScaleComposesZoomWithMonitorDpi()
+    {
+        Assert.True(Math.Abs(UiFonts.PointScale(100, 96, 96) - 1.0) < 0.0001);
+        Assert.True(Math.Abs(UiFonts.PointScale(150, 96, 96) - 1.5) < 0.0001);
+        Assert.True(Math.Abs(UiFonts.PointScale(125, 120, 96) - 1.5625) < 0.0001);
+        Assert.True(Math.Abs(UiFonts.PointScale(80, 144, 120) - 0.96) < 0.0001);
+        using var scaled = new UiFonts(UiFonts.PointScale(125, 120, 96));
+        using var normal = new UiFonts();
+        Assert.True(Math.Abs(scaled.Body.Size / normal.Body.Size - 1.5625) < 0.001);
+        return Task.CompletedTask;
+    }
+
+    public static Task MainFormFontsIncludeMonitorDpiFactor()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false, systemDpiOverride: 192);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var mods = (TextBox)typeof(MainForm).GetField("mods", flags)!.GetValue(form)!;
+        Assert.True(Math.Abs(mods.Font.Size / 9.75 - UiFonts.PointScale(100, form.DeviceDpi, 192)) < 0.01);
+        form.SetZoomPercent(150);
+        Assert.True(Math.Abs(mods.Font.Size / 9.75 - UiFonts.PointScale(150, form.DeviceDpi, 192)) < 0.01);
+        return Task.CompletedTask;
+    }
+
+    public static Task SetZoomRescalesHandleLayoutAndFonts()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        form.MinimumSize = new Size(300, 200);
+        _ = form.Handle;
+        form.Size = new Size(500, 350);
+        form.PerformLayout();
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+        var oldClient = form.ClientSize;
+        var oldMin = form.MinimumSize;
+        var oldFont = form.Font.Size;
+        var oldRoot = root.Size;
+        form.SetZoomPercent(150);
+        Assert.True(Math.Abs(form.ClientSize.Width / (double)oldClient.Width - 1.5) < 0.03);
+        Assert.True(Math.Abs(form.ClientSize.Height / (double)oldClient.Height - 1.5) < 0.03);
+        Assert.True(form.MinimumSize.Width > oldMin.Width * 1.4);
+        Assert.True(form.MinimumSize.Height > oldMin.Height * 1.3);
+        Assert.True(Math.Abs(root.Width / (double)oldRoot.Width - 1.5) < 0.03);
+        Assert.True(Math.Abs(root.Height / (double)oldRoot.Height - 1.5) < 0.03);
+        Assert.True(Math.Abs(form.Font.Size / oldFont - 1.5) < 0.02);
+        Assert.True(Math.Abs(form.AutoScaleDimensions.Width - form.DeviceDpi) < 0.01);
+        return Task.CompletedTask;
+    }
+
+    public static Task UiLayoutScalesWithZoom()
+    {
+        Assert.True(Math.Abs(UiLayout.ScaleFactor(96, 100) - 1.0) < 0.0001);
+        Assert.True(Math.Abs(UiLayout.ScaleFactor(96, 150) - 1.5) < 0.0001);
+        Assert.True(Math.Abs(UiLayout.ScaleFactor(120, 125) - 1.5625) < 0.0001);
+        Assert.True(Math.Abs(UiLayout.ScaleFactor(144, 80) - 1.2) < 0.0001);
+
+        var normal = UiLayout.CalculateHeights(760, false, true, 1.0);
+        var zoomed = UiLayout.CalculateHeights(1140, false, true, UiLayout.ScaleFactor(96, 150));
+        Assert.Equal(normal.WorkspaceRowHeight * 3 / 2, zoomed.WorkspaceRowHeight);
+        Assert.Equal(normal.LogBodyHeight * 3 / 2, zoomed.LogBodyHeight);
+
+        var notice = UiLayout.CalculateHeights(760, true, true, 1.0);
+        var zoomedNotice = UiLayout.CalculateHeights(1140, true, true, UiLayout.ScaleFactor(96, 150));
+        Assert.Equal(notice.WorkspaceRowHeight * 3 / 2, zoomedNotice.WorkspaceRowHeight);
+        Assert.Equal(notice.LogBodyHeight * 3 / 2, zoomedNotice.LogBodyHeight);
+
+        var compact = UiLayout.CalculateHeights(800, false, true, UiLayout.ScaleFactor(96, 80));
+        Assert.Equal(461, compact.WorkspaceRowHeight);
+        Assert.Equal(192, compact.LogBodyHeight);
+        var compactNotice = UiLayout.CalculateHeights(800, true, true, UiLayout.ScaleFactor(96, 80));
+        Assert.Equal(461, compactNotice.WorkspaceRowHeight);
+        Assert.Equal(144, compactNotice.LogBodyHeight);
+        return Task.CompletedTask;
+    }
+
+    public static Task UiDrawingScaleFollowsDpiAndZoom()
+    {
+        Assert.Equal(15, UiDrawing.Scale(96, 10, 1.5));
+        Assert.Equal(8, UiDrawing.Scale(96, 10, 0.8));
+        Assert.Equal(16, UiDrawing.Scale(120, 10, 1.25));
+        Assert.Equal(15, UiDrawing.Scale(144, 10, 1.0));
+        return Task.CompletedTask;
+    }
+
+    public static Task MainFormUsesNormalizedZoomAndScale()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ZoomPercent = 150;
+        using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        Assert.Equal(150, form.ZoomPercent);
+        Assert.True(Math.Abs(form.ZoomFactor - 1.5) < 0.0001);
+        config.ZoomPercent = 110;
+        using var invalid = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        Assert.Equal(100, invalid.ZoomPercent);
+        Assert.Equal(100, config.ZoomPercent);
+        return Task.CompletedTask;
+    }
+
+    public static Task SetZoomPersistsOnlyZoomAndLeavesUnsavedEdits()
+    {
+        using var temp = new TempDirectory();
+        var initial = BackupConfig.Defaults(temp.Path);
+        initial.ModsDir = @"D:\SavedMods";
+        initial.Theme = "System";
+        ConfigStore.Save(temp.Path, initial);
+        var config = ConfigStore.Load(temp.Path);
+        using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var mods = (TextBox)typeof(MainForm).GetField("mods", flags)!.GetValue(form)!;
+        float beforePathFont = mods.Font.Size;
+        mods.Text = @"D:\UnsavedTyping";
+        form.SetZoomPercent(125);
+        Assert.Equal(125, form.ZoomPercent);
+        Assert.True(Math.Abs(form.ZoomFactor - 1.25) < 0.0001);
+        Assert.True(Math.Abs(mods.Font.Size / beforePathFont - 1.25f) < 0.01f);
+        var saved = ConfigStore.Load(temp.Path);
+        Assert.Equal(125, saved.ZoomPercent);
+        Assert.Equal("System", saved.Theme);
+        Assert.Equal(@"D:\SavedMods", saved.ModsDir);
+        var readConfig = (BackupConfig)typeof(MainForm).GetMethod("ReadConfig", flags)!.Invoke(form, null)!;
+        Assert.Equal(125, readConfig.ZoomPercent);
+        return Task.CompletedTask;
+    }
+
+    public static Task SetZoomNormalizesUnsupportedAndHandlesCurrent()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        form.SetZoomPercent(110);
+        Assert.Equal(100, form.ZoomPercent);
+        form.SetZoomPercent(125);
+        form.SetZoomPercent(125);
+        Assert.Equal(125, form.ZoomPercent);
+        Assert.Equal(125, ConfigStore.Load(temp.Path).ZoomPercent);
+        return Task.CompletedTask;
+    }
+
+    public static Task ViewZoomMenuListsPresetsAndRaisesSelection()
+    {
+        using var menu = new ViewZoomMenu(ThemePalette.For("Light"), 125);
+        string[] expected = ["80%", "90%", "100%", "125%", "150%"];
+        Assert.Equal(expected.Length, menu.Items.Count);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i], menu.Items[i]!.Text);
+            Assert.Equal($"Zoom {expected[i]}", menu.Items[i]!.AccessibleName);
+        }
+        Assert.True(((ToolStripMenuItem)menu.Items[3]!).Checked);
+        Assert.True(!((ToolStripMenuItem)menu.Items[0]!).Checked);
+        int? selected = null;
+        menu.ZoomSelected += percent => selected = percent;
+        ((ToolStripMenuItem)menu.Items[1]!).PerformClick();
+        Assert.Equal(90, selected);
+        menu.SetZoom(80);
+        Assert.True(((ToolStripMenuItem)menu.Items[0]!).Checked);
+        Assert.True(!((ToolStripMenuItem)menu.Items[3]!).Checked);
+        return Task.CompletedTask;
+    }
+
+    public static Task ViewZoomMenuAppliesPaletteAndReflectsCheckedState()
+    {
+        var dark = ThemePalette.For("Dark");
+        using var menu = new ViewZoomMenu(ThemePalette.For("Light"), 100);
+        menu.ApplyPalette(dark);
+        Assert.Equal(dark["Surface"], menu.BackColor);
+        Assert.Equal(dark["Ink"], menu.ForeColor);
+        Assert.True(((ToolStripMenuItem)menu.Items[2]!).Checked);
+        Assert.Equal("Zoom 100%", menu.Items[2]!.AccessibleName);
+        return Task.CompletedTask;
+    }
+
+    public static Task FormShowsViewZoomButtonAndUpdatesOnSelection()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ZoomPercent = 150;
+        using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var button = (ThemeButton)typeof(MainForm).GetField("viewZoom", flags)!.GetValue(form)!;
+        Assert.Equal("View 150%", button.Text);
+        Assert.Equal("View zoom, 150%", button.AccessibleName);
+        form.SetZoomPercent(80);
+        Assert.Equal("View 80%", button.Text);
+        Assert.Equal("View zoom, 80%", button.AccessibleName);
+        Assert.Equal(80, ConfigStore.Load(temp.Path).ZoomPercent);
+        return Task.CompletedTask;
+    }
+
     public static Task ExpandedLogBodyFollowsHeightBudget()
     {
         Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(681, false, 1.0));

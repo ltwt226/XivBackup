@@ -41,4 +41,8 @@ Read the status and log. Check that the output folder is writable and has enough
 
 ### How are settings and themes saved?
 
-The installed app uses `%LOCALAPPDATA%\XivBackup`. Portable copies use the executable folder unless launched with `--data-dir`. With no saved preference, XivBackup follows the Windows app theme on each launch and falls back to light mode if Windows' setting cannot be read. The icon-only theme button's tooltip shows which mode it will switch to; it saves an explicit light or dark choice for the next launch. Other path and content selections are saved when you start a backup.
+The installed app uses `%LOCALAPPDATA%\XivBackup`. Portable copies use the executable folder unless launched with `--data-dir`. With no saved preference, XivBackup follows the Windows app theme on each launch and falls back to light mode if Windows' setting cannot be read. The icon-only theme button's tooltip shows which mode it will switch to; it saves an explicit light or dark choice for the next launch.
+
+Use the **View** menu to change the zoom of the whole app live: 80%, 90%, 100% (default), 125% or 150%. The button shows the current zoom, and selecting a value saves only the zoom preference immediately without saving unsaved path or option edits. The choice is stored as `ZoomPercent` in `config.json`.
+
+Other path and content selections are saved when you start a backup.

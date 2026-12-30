@@ -41,6 +41,18 @@ Use a 100% display and a scaled display (for example 125% or 150%) where availab
 - [ ] Move the window between the 100% and scaled displays. Confirm the workspace keeps its logical size and no controls clip or overlap.
 - [ ] In both themes, check input outlines, check boxes, status mark and activity log scroll bar at each scaling.
 
+## View zoom
+
+Run `dotnet run --project tests/XivBackup.UiSmoke -- zoom` and use a temporary `--data-dir` for persistence checks.
+
+- [ ] In both themes at 150% and minimum window size, with the update notice visible and the activity log expanded, confirm the workspace and log neither clip nor overlap.
+- [ ] Open the **View** menu with the mouse and with Space/Enter in both themes. Confirm the items read 80%, 90%, 100%, 125% and 150% in ascending order, the current value is checked, and the menu uses the active palette.
+- [ ] Use the arrow keys and Enter to choose an item and confirm focus returns to the View button. Press Escape and click outside the menu and confirm the zoom does not change.
+- [ ] Select each preset live and return to 100%. Confirm fonts, controls, borders, custom drawing and the menu itself scale together and the View button shows the new percentage.
+- [ ] With an edited path field and a fresh `Theme: System` data directory, change zoom. Confirm `config.json` updates only `ZoomPercent`, keeps `"Theme": "System"`, and the edited path is not saved. Restart and confirm the zoom persists.
+- [ ] Move the window between a 100% display and a scaled display and confirm zoom is preserved and drawing stays sharp.
+- [ ] Switch zoom while the window is maximized and confirm it remains maximized without clipping.
+
 ## UI modernization
 
 - [x] Launch a normal synthetic scenario in both themes: the activity header starts collapsed with the hint, the expanded log uses neutral surfaces, **Create Backup** is the only accent-filled button, and secondary actions read as ghost buttons.

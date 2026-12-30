@@ -37,7 +37,7 @@ internal sealed partial class MainForm
     {
         updateRoot = root;
         header.Controls.Add(checkUpdates, 2, 0);
-        checkUpdates.Font = fonts.BodyStrong;
+        BindFont(checkUpdates, UiFontRole.BodyStrong);
         checkUpdates.Click += (_, _) => StartUpdateCheck(manual: true);
         updateSurface = new RoundedSurface { Tag = "notice", CornerRadius = 6, Dock = DockStyle.Fill, Margin = new(0, 0, 0, 12), Padding = new(12, 5, 8, 5), Visible = false, TabIndex = 1 };
         updateBanner.Tag = "surface";
@@ -48,8 +48,8 @@ internal sealed partial class MainForm
         updateBanner.ColumnStyles.Add(new(SizeType.Absolute, 164));
         updateBanner.RowStyles.Add(new(SizeType.Percent, 100));
         updateBanner.RowStyles.Add(new(SizeType.Absolute, 0));
-        updateMessage.Font = fonts.Body;
-        updateAction.Tag = "secondary"; updateAction.Font = fonts.BodyStrong; updateAction.Margin = new(8, 3, 0, 3);
+        BindFont(updateMessage, UiFontRole.Body);
+        updateAction.Tag = "secondary"; BindFont(updateAction, UiFontRole.BodyStrong); updateAction.Margin = new(8, 3, 0, 3);
         updateBanner.Controls.Add(updateMessage, 0, 0);
         updateBanner.Controls.Add(updateAction, 1, 0);
         updateBanner.Controls.Add(updateProgress, 0, 1);

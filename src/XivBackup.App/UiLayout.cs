@@ -17,6 +17,8 @@ internal static class UiLayout
 
     public static int Scaled(int value, double dpiScale) => (int)Math.Round(value * dpiScale);
 
+    public static double ScaleFactor(int deviceDpi, int zoomPercent) => deviceDpi / 96.0 * (zoomPercent / 100.0);
+
     public static int ExpandedLogBodyHeight(int clientHeight, bool noticeVisible, double dpiScale)
     {
         int overhead = Scaled(noticeVisible ? 256 : 196, dpiScale);

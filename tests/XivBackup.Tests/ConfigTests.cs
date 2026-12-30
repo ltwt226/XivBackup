@@ -128,4 +128,74 @@ internal static class ConfigTests
         Assert.Equal(Path.GetFullPath(valid), LaunchOptions.Parse(["--data-dir", valid], temp.Path).DataDir);
         return Task.CompletedTask;
     }
+    public static Task FreshAndLegacyZoomDefaultTo100()
+    {
+        using var temp = new TempDirectory();
+        Assert.Equal(100, BackupConfig.Defaults(temp.Path).ZoomPercent);
+        Assert.Equal(100, ConfigStore.Load(temp.Path).ZoomPercent);
+        File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"ModsDir":"D:\\Mods","IncludeMods":false}""");
+        var loaded = ConfigStore.Load(temp.Path);
+        Assert.Equal(100, loaded.ZoomPercent);
+        Assert.Equal(@"D:\Mods", loaded.ModsDir);
+        return Task.CompletedTask;
+    }
+    public static Task ZoomPresetsAndNormalization()
+    {
+        Assert.Equal("80,90,100,125,150", string.Join(",", BackupConfig.ZoomPresets));
+        foreach (int preset in new[] { 80, 90, 100, 125, 150 })
+            Assert.Equal(preset, BackupConfig.NormalizeZoomPercent(preset));
+        foreach (int invalid in new[] { -1, 0, 79, 99, 110, 200 })
+            Assert.Equal(100, BackupConfig.NormalizeZoomPercent(invalid));
+        return Task.CompletedTask;
+    }
+    public static Task SupportedZoomRoundTripsThroughSave()
+    {
+        using var temp = new TempDirectory();
+        foreach (int preset in new[] { 80, 90, 100, 125, 150 })
+        {
+            var config = BackupConfig.Defaults(temp.Path);
+            config.ZoomPercent = preset;
+            ConfigStore.Save(temp.Path, config);
+            Assert.Equal(preset, ConfigStore.Load(temp.Path).ZoomPercent);
+            Assert.True(File.ReadAllText(Path.Combine(temp.Path, "config.json")).Contains($"\"ZoomPercent\": {preset}"));
+        }
+        return Task.CompletedTask;
+    }
+    public static Task InvalidSavedZoomNormalizesAndPreservesOtherSettings()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(Path.Combine(temp.Path, "config.json"), """{"Theme":"Dark","ZoomPercent":110,"ModsDir":"D:\\Mods"}""");
+        var loaded = ConfigStore.Load(temp.Path);
+        Assert.Equal(100, loaded.ZoomPercent);
+        Assert.Equal("Dark", loaded.Theme);
+        Assert.Equal(@"D:\Mods", loaded.ModsDir);
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ZoomPercent = 200;
+        ConfigStore.Save(temp.Path, config);
+        Assert.Equal(100, config.ZoomPercent);
+        Assert.Equal(100, ConfigStore.Load(temp.Path).ZoomPercent);
+        return Task.CompletedTask;
+    }
+    public static Task SchemaInvalidZoomPreservesOtherSettings()
+    {
+        using var temp = new TempDirectory();
+        (string Json, int Expected)[] cases =
+        [
+            ("\"150\"", 150),
+            ("null", 100),
+            ("100.0", 100),
+            ("\"bogus\"", 100),
+            ("true", 100)
+        ];
+        foreach (var (json, expected) in cases)
+        {
+            File.WriteAllText(Path.Combine(temp.Path, "config.json"),
+                $"{{\"Theme\":\"Dark\",\"ZoomPercent\":{json},\"ModsDir\":\"D:\\\\Mods\"}}");
+            var loaded = ConfigStore.Load(temp.Path);
+            Assert.Equal(expected, loaded.ZoomPercent);
+            Assert.Equal("Dark", loaded.Theme);
+            Assert.Equal(@"D:\Mods", loaded.ModsDir);
+        }
+        return Task.CompletedTask;
+    }
 }
