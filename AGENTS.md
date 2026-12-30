@@ -31,4 +31,4 @@ dotnet build installer/XivBackup.Installer.csproj -c Release -t:BuildInstaller
 - Theme default is `System` (Windows app theme at launch, light fallback). Explicit Light/Dark persists immediately without saving other unsaved edits; saving settings during a backup preserves `System`.
 - Failed or canceled backups must leave no partial final ZIP. Cancellation throws `BackupCanceledException`; expected IO/validation failures return a failed `BackupResult` with the log path.
 - Version comes from `Directory.Build.props`. Pushing a `vX.Y.Z` tag runs tests, builds the installer, and publishes the GitHub release; manual installer workflow runs produce an artifact only.
-- More detail: `docs/development.md`, `docs/user-guide.md`, and `docs/ui-smoke-checklist.md`.
+- More detail: `docs/development.md`, `docs/user-guide.md`, `docs/ui-smoke-checklist.md`, and `docs/backlog.md` (unscoped feature ideas).
