@@ -7,7 +7,8 @@ namespace XivBackup.Core;
 public static class ManifestRenderer
 {
     static string Stamp(DateTime date) => date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-    static string Cell(string? s) => (s ?? "").Replace("\r\n", "<br>").Replace("\r", "<br>").Replace("\n", "<br>").Replace("|", "\\|").Replace("`", "\\`").Trim();
+    static string Cell(string? s) => (s ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+        .Replace("\r\n", "<br>").Replace("\r", "<br>").Replace("\n", "<br>").Replace("|", "\\|").Replace("`", "\\`").Trim();
     static string Collections(IReadOnlyList<CollectionEntry> entries) =>
         string.Join("; ", entries.Select(c => $"{c.Collection} ({(c.Enabled ? "On" : "Off")}, Prio {c.Priority})"));
 

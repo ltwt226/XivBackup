@@ -34,6 +34,7 @@ internal static class Program
             ("Manifest preserves timestamp and nested arrays", RenderingTests.ManifestCompatibility),
             ("Manifest arrays and timestamps are culture independent", RenderingTests.ArrayShapesAndCulture),
             ("Report formatting is culture independent", RenderingTests.ReportFormattingIsCultureIndependent),
+            ("Manifest HTML is escaped", RenderingTests.ManifestHtmlIsEscaped),
             ("JustBackup selects newest and honors override", DiscoveryTests.LatestAndOverride),
             ("JustBackup uses configured fallback without changing settings", DiscoveryTests.ConfiguredArchiveFallback),
             ("Blank launcher skips relative JustBackup settings", DiscoveryTests.BlankLauncherSkipsRelativeJustBackupSettings),
