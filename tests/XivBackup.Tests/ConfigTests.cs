@@ -112,10 +112,20 @@ internal static class ConfigTests
     public static Task InvalidDataDirIsUsageError()
     {
         using var temp = new TempDirectory();
-        bool rejected = false;
-        try { LaunchOptions.Parse(["--data-dir", new string('a', 40000)], temp.Path); }
-        catch (ArgumentException) { rejected = true; }
-        Assert.True(rejected);
+        string[] invalid =
+        [
+            "C:\\bad:dir", "C:\\bad<dir", "C:\\bad|dir", "C:\\bad*dir",
+            Path.Combine(temp.Path, "CON"), new string('a', 40000)
+        ];
+        foreach (var path in invalid)
+        {
+            bool rejected = false;
+            try { LaunchOptions.Parse(["--data-dir", path], temp.Path); }
+            catch (ArgumentException ex) { rejected = ex.Message.Contains("Usage:"); }
+            Assert.True(rejected);
+        }
+        var valid = Path.Combine(temp.Path, "My Data.v1");
+        Assert.Equal(Path.GetFullPath(valid), LaunchOptions.Parse(["--data-dir", valid], temp.Path).DataDir);
         return Task.CompletedTask;
     }
 }
