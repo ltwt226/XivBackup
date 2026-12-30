@@ -10,23 +10,21 @@ internal sealed class ThemePalette
 
     public static ThemePalette For(string theme) => theme == "Dark" ? new("Dark", new()
     {
-        ["Background"]="#10111B", ["Surface"]="#191B29", ["Input"]="#131521",
-        ["Ink"]="#F1F0FF", ["Muted"]="#B3B6CD", ["Border"]="#303449", ["BorderStrong"]="#6B7395",
-        ["Accent"]="#AAA5FF", ["PrimaryText"]="#171330", ["Hover"]="#292B43", ["PrimaryHover"]="#C0BCFF",
-        ["BrandStart"]="#514BC6", ["BrandEnd"]="#8276E8",
-        ["DisabledBack"]="#202235", ["DisabledText"]="#A9ADC7",
-        ["Log"]="#10121D", ["LogText"]="#D8DBF2",
-        ["ReadyText"]="#BDB9FF", ["SuccessText"]="#8DE2B1", ["WarningText"]="#F4CF82",
-        ["FailedText"]="#FFA9B8", ["RunningText"]="#BDB9FF"
+        ["Background"]="#161615", ["Surface"]="#1E1E1C", ["Input"]="#252422",
+        ["Ink"]="#F3F1EC", ["Muted"]="#B4AFA6", ["Border"]="#302E2B", ["BorderStrong"]="#888379",
+        ["Accent"]="#DCA8E8", ["PrimaryText"]="#1C1020", ["Hover"]="#2B2A27", ["PrimaryHover"]="#E8C2F2",
+        ["DisabledBack"]="#252421", ["DisabledText"]="#959087",
+        ["Log"]="#121211", ["LogText"]="#E7E5DF",
+        ["ReadyText"]="#DCA8E8", ["SuccessText"]="#84D6A7", ["WarningText"]="#EDCF7B",
+        ["FailedText"]="#FF9E97", ["RunningText"]="#DCA8E8"
     }) : new("Light", new()
     {
-        ["Background"]="#F3F4F9", ["Surface"]="#FFFFFF", ["Input"]="#F8F9FD",
-        ["Ink"]="#24243B", ["Muted"]="#555A75", ["Border"]="#DFE2EE", ["BorderStrong"]="#757D9E",
-        ["Accent"]="#514BC6", ["PrimaryText"]="#FFFFFF", ["Hover"]="#ECEBFF", ["PrimaryHover"]="#423BB1",
-        ["BrandStart"]="#514BC6", ["BrandEnd"]="#8276E8",
-        ["DisabledBack"]="#EEF0F6", ["DisabledText"]="#626780",
-        ["Log"]="#202238", ["LogText"]="#E0E2F8",
-        ["ReadyText"]="#514BC6", ["SuccessText"]="#207348", ["WarningText"]="#855600",
-        ["FailedText"]="#A72740", ["RunningText"]="#514BC6"
+        ["Background"]="#F5F4F1", ["Surface"]="#FFFFFF", ["Input"]="#FAF9F7",
+        ["Ink"]="#1C1B19", ["Muted"]="#636059", ["Border"]="#E2DFD9", ["BorderStrong"]="#8A857B",
+        ["Accent"]="#6F3A78", ["PrimaryText"]="#FFFFFF", ["Hover"]="#EFECE7", ["PrimaryHover"]="#5E3065",
+        ["DisabledBack"]="#F0EEE9", ["DisabledText"]="#6B6760",
+        ["Log"]="#FAF9F7", ["LogText"]="#2A2825",
+        ["ReadyText"]="#6F3A78", ["SuccessText"]="#1E6B47", ["WarningText"]="#7A5200",
+        ["FailedText"]="#B3261E", ["RunningText"]="#6F3A78"
     });
 }

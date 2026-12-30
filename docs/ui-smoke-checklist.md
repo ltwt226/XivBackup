@@ -17,7 +17,7 @@ The published build was exercised with Windows UI automation and synthetic input
 Run the app with a fresh temporary `--data-dir`, and run `dotnet run --project tests/XivBackup.UiSmoke -- system-dark`.
 
 - [ ] With Windows in dark mode and a fresh data directory, confirm the workspace opens dark. Switch to light mode, restart with the same directory and confirm light persists.
-- [ ] In `system-dark`, confirm the workspace and title bar open dark and the theme button offers **Light mode**.
+- [ ] In `system-dark`, confirm the workspace and title bar open dark and the theme button's tooltip and accessible name offer **Switch to light mode**.
 - [ ] With a fresh data directory still on the automatic theme, run a backup with synthetic inputs and confirm `config.json` keeps `"Theme": "System"`. Change the Windows app theme, relaunch, and confirm XivBackup follows it.
 
 ## Update checker
@@ -40,3 +40,14 @@ Use a 100% display and a scaled display (for example 125% or 150%) where availab
 - [ ] On a scaled display, confirm text, icons and custom-drawn outlines are sharp rather than bitmap-stretched.
 - [ ] Move the window between the 100% and scaled displays. Confirm the workspace keeps its logical size and no controls clip or overlap.
 - [ ] In both themes, check input outlines, check boxes, status mark and activity log scroll bar at each scaling.
+
+## UI modernization
+
+- [x] Launch a normal synthetic scenario in both themes: the activity header starts collapsed with the hint, the expanded log uses neutral surfaces, **Create Backup** is the only accent-filled button, and secondary actions read as ghost buttons.
+- [x] Expand **Show** before a run, verify the empty log and **Hide**; run `backup` and confirm the log expands automatically, progress appears, and **Hide** during the run keeps the log collapsed while the run continues. Finish a normal backup and confirm **Open Log** is enabled, hiding shows **Show to view the activity log.**, and progress disappears when idle.
+- [x] Uncheck **Mod manifest** and confirm **Orphaned entries** disables and reads **Requires Mod manifest**; re-check and confirm it re-enables with **Include uninstalled mods**.
+- [x] Use UI Automation to confirm accessible names for the icon-only theme button (**Switch to light mode**/**Switch to dark mode**), path and output Browse buttons, output/log actions and the activity toggle; switching from `system-dark` saves explicit `Light` without saving an unsaved path edit.
+- [x] At `minimum` size with an update notice visible and the activity log expanded, confirm the workspace and log neither clip nor overlap.
+- [x] On a 125% display, confirm the fixed header, Browse, Open Output and Create Backup controls keep their full labels without clipping.
+- [x] Maximize the window on a large display: the content stays in a centered column, the settings surface stops growing at its default height, and an expanded activity log grows up to its tall-window cap instead of stretching settings rows.
+- [ ] Tab through the window in both themes and confirm visible focus outlines on buttons, fields, checkboxes and the activity log.

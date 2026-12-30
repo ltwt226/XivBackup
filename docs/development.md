@@ -42,7 +42,7 @@ A manual workflow run produces an artifact only. The in-app checker reads the la
 
 ## Theme behavior
 
-A new config stores `Theme: "System"`. On each launch, `System` resolves to the Windows app theme from `AppsUseLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` (`0` = dark, `1` = light), falling back to light when it is unavailable or unexpected. Switching themes saves an explicit `Light` or `Dark` choice in `config.json` immediately, without saving other unsaved edits. Saving settings during a backup preserves `System`, so the next launch checks Windows again. The app does not follow Windows theme changes while open.
+A new config stores `Theme: "System"`. On each launch, `System` resolves to the Windows app theme from `AppsUseLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` (`0` = dark, `1` = light), falling back to light when it is unavailable or unexpected. Switching themes saves an explicit `Light` or `Dark` choice in `config.json` immediately, without saving other unsaved edits. Saving settings during a backup preserves `System`, so the next launch checks Windows again. The app does not follow Windows theme changes while open. The theme button is icon-only; its tooltip and accessible name read `Switch to light mode` / `Switch to dark mode`.
 
 ## Tests
 
@@ -60,10 +60,10 @@ For simulated Windows UI checks, run `dotnet run --project tests/XivBackup.UiSmo
 
 ## Display scaling
 
-The app uses Per-Monitor V2 DPI awareness through `ApplicationHighDpiMode` in `src/XivBackup.App/XivBackup.App.csproj`. Custom-drawn controls size pens, corner radii and hit areas from `DeviceDpi` with `UiDrawing.Scale`; new drawing code should do the same so it stays sharp when the window moves between displays with different scaling. The UI smoke launcher uses the same DPI mode.
+The app uses Per-Monitor V2 DPI awareness through `ApplicationHighDpiMode` in `src/XivBackup.App/XivBackup.App.csproj`. The form uses `AutoScaleMode.Dpi` so fixed layout metrics scale consistently with point-sized fonts across displays. Custom-drawn controls size pens, corner radii and hit areas from `DeviceDpi` with `UiDrawing.Scale`; new drawing code should do the same so it stays sharp when the window moves between displays with different scaling. The UI smoke launcher uses the same DPI mode.
 
 ## Project layout
 
-- `src/XivBackup.App` contains the WinForms interface, themes, icons and publish profile.
+- `src/XivBackup.App` contains the WinForms interface, themes, icons and publish profile. `UiFonts.cs` resolves Segoe UI Variable Display/Text (fallback Segoe UI) and Cascadia Mono (fallback Consolas); `UiLayout.cs` owns the bounded content-column rules and responsive activity-body height budget.
 - `src/XivBackup.Core` contains configuration, discovery, rendering and verified ZIP creation.
 - `tests/XivBackup.Tests` contains the test runner and reference fixtures.

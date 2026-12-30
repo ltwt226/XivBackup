@@ -5,11 +5,12 @@ namespace XivBackup.App;
 
 internal sealed partial class MainForm
 {
-    readonly ThemeButton checkUpdates = new() { Text = "Check updates", Anchor = AnchorStyles.Right, Size = new(142, 38), Margin = new(0, 0, 8, 0) };
+    readonly ThemeButton checkUpdates = new() { Text = "Check updates", Dock = DockStyle.Fill, Margin = new(0, 8, 8, 8) };
     readonly ThemeButton updateAction = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     readonly Label updateMessage = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = Padding.Empty };
     readonly TableLayoutPanel updateBanner = Grid(2, 2);
     readonly ThemeProgressBar updateProgress = new() { Dock = DockStyle.Fill, Margin = Padding.Empty, Visible = false, AccessibleName = "Update download progress" };
+    RoundedSurface? updateSurface;
     TableLayoutPanel? updateRoot;
     HttpClient? updateHttpClient;
     UpdateChecker updateChecker = null!;
@@ -36,21 +37,25 @@ internal sealed partial class MainForm
     {
         updateRoot = root;
         header.Controls.Add(checkUpdates, 2, 0);
+        checkUpdates.Font = fonts.BodyStrong;
         checkUpdates.Click += (_, _) => StartUpdateCheck(manual: true);
-        updateBanner.Tag = "cardbody";
+        updateSurface = new RoundedSurface { Tag = "notice", CornerRadius = 6, Dock = DockStyle.Fill, Margin = new(0, 0, 0, 12), Padding = new(12, 5, 8, 5), Visible = false, TabIndex = 1 };
+        updateBanner.Tag = "surface";
         updateBanner.Dock = DockStyle.Fill;
-        updateBanner.Margin = new(0, 0, 0, 8);
-        updateBanner.Padding = new(12, 4, 8, 4);
+        updateBanner.Margin = Padding.Empty;
+        updateBanner.Padding = Padding.Empty;
         updateBanner.ColumnStyles.Add(new(SizeType.Percent, 100));
         updateBanner.ColumnStyles.Add(new(SizeType.Absolute, 164));
         updateBanner.RowStyles.Add(new(SizeType.Percent, 100));
         updateBanner.RowStyles.Add(new(SizeType.Absolute, 0));
+        updateMessage.Font = fonts.Body;
+        updateAction.Tag = "secondary"; updateAction.Font = fonts.BodyStrong; updateAction.Margin = new(8, 3, 0, 3);
         updateBanner.Controls.Add(updateMessage, 0, 0);
         updateBanner.Controls.Add(updateAction, 1, 0);
         updateBanner.Controls.Add(updateProgress, 0, 1);
         updateBanner.SetColumnSpan(updateProgress, 2);
-        updateBanner.Visible = false;
-        root.Controls.Add(updateBanner, 0, 1);
+        updateSurface.Controls.Add(updateBanner);
+        root.Controls.Add(updateSurface, 0, 1);
         updateAction.Click += (_, _) => OnUpdateAction();
         Shown += (_, _) => StartUpdateCheck(manual: false);
     }
@@ -108,8 +113,9 @@ internal sealed partial class MainForm
     {
         if (updateRoot is null) return;
         bool show = availableUpdate is not null;
-        updateBanner.Visible = show;
-        updateRoot.RowStyles[1].Height = show ? 54 : 0;
+        if (updateSurface is not null) updateSurface.Visible = show;
+        updateRoot.RowStyles[1].Height = show ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0;
+        UpdateResponsiveLayout();
         if (availableUpdate is { } release)
         {
             updateMessage.Text = $"XivBackup {release.Version.ToString(3)} is available.";
@@ -155,7 +161,7 @@ internal sealed partial class MainForm
             updateAction.Text = "Cancel download";
             updateMessage.Text = "Downloading update...";
             updateProgress.Visible = true;
-            updateBanner.RowStyles[1].Height = 5;
+            updateBanner.RowStyles[1].Height = UiDrawing.Scale(this, UiLayout.ProgressRowHeight);
             updateProgress.SetFraction(null);
             var progress = new Progress<UpdateDownloadProgress>(p =>
             {

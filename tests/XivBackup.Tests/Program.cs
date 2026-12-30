@@ -59,7 +59,15 @@ internal static class Program
             ("Blank launcher avoids relative Dalamud config reads", BackupTests.BlankLauncherDoesNotReadRelativeDalamudConfig),
             ("Canceled run carries log path", BackupTests.CanceledRunCarriesLogPath),
             ("Invalid data failure returns result and log", BackupTests.InvalidDataFailureReturnsResultAndLog),
-            ("Palette input borders meet contrast", AppPresentationTests.PaletteInputBordersMeetContrast),
+            ("Palette uses plum and neutral tokens", AppPresentationTests.PaletteUsesExpectedTokens),
+            ("Palette meets contrast requirements", AppPresentationTests.PaletteMeetsContrast),
+            ("UI fonts choose installed families with fallbacks", AppPresentationTests.UiFontsChooseInstalledFamiliesWithFallbacks),
+            ("Expanded log body follows height budget", AppPresentationTests.ExpandedLogBodyFollowsHeightBudget),
+            ("Scaled layout metrics follow DPI", AppPresentationTests.ScaledLayoutMetricsFollowDpi),
+            ("Bounded layout heights limit stretch", AppPresentationTests.BoundedLayoutHeightsLimitStretch),
+            ("Form uses bounded content column", AppPresentationTests.FormUsesBoundedContentColumn),
+            ("Form uses DPI auto scaling", AppPresentationTests.FormUsesDpiAutoScaling),
+            ("Activity content clips to panel outline", AppPresentationTests.ActivityContentClipsToPanelOutline),
             ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),
         };
         int failed = 0;

@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Globalization;
 
 namespace XivBackup.App;
@@ -5,7 +6,7 @@ namespace XivBackup.App;
 internal sealed class ThemeProgressBar : Control
 {
     readonly System.Windows.Forms.Timer timer = new() { Interval = 30 };
-    Color track = SystemColors.Control, border = SystemColors.ControlDark, fill = SystemColors.Highlight;
+    Color track = SystemColors.Control, fill = SystemColors.Highlight;
     bool running, complete;
     double? fraction;
     int step;
@@ -16,7 +17,8 @@ internal sealed class ThemeProgressBar : Control
 
     public ThemeProgressBar()
     {
-        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        TabStop = false;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         AccessibleRole = AccessibleRole.ProgressBar;
         timer.Tick += (_, _) => { step = (step + 1) % 100; Invalidate(); };
     }
@@ -31,7 +33,7 @@ internal sealed class ThemeProgressBar : Control
 
     public void ApplyPalette(ThemePalette palette)
     {
-        track = palette["Input"]; border = palette["Border"]; fill = palette["Accent"]; Invalidate();
+        track = palette["Border"]; fill = palette["Accent"]; Invalidate();
     }
 
     public void SetState(bool isRunning, bool isComplete = false)
@@ -57,26 +59,29 @@ internal sealed class ThemeProgressBar : Control
     {
         base.OnPaint(e);
         if (ClientSize.Width < 2 || ClientSize.Height < 2) return;
-        using var background = new SolidBrush(track);
-        using var edge = new Pen(border, UiDrawing.Scale(this, 1));
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int radius = Math.Max(1, Height / 2);
+        using var trackPath = UiDrawing.Rounded(new(0, 0, Width, Height), radius);
+        using var trackBrush = new SolidBrush(track);
         using var accent = new SolidBrush(fill);
-        e.Graphics.FillRectangle(background, ClientRectangle);
-        int inset = UiDrawing.Scale(this, 1);
-        var inner = new Rectangle(inset, inset, Math.Max(0, ClientSize.Width - inset * 2), Math.Max(0, ClientSize.Height - inset * 2));
-        if (complete) e.Graphics.FillRectangle(accent, inner);
+        g.FillPath(trackBrush, trackPath);
+        var state = g.Save();
+        g.SetClip(trackPath);
+        if (complete) g.FillRectangle(accent, ClientRectangle);
         else if (fraction is double value)
         {
-            var filled = inner; filled.Width = (int)(inner.Width * value);
-            if (filled.Width > 0) e.Graphics.FillRectangle(accent, filled);
+            int width = (int)(Width * value);
+            if (width > 0) g.FillRectangle(accent, 0, 0, width, Height);
         }
         else if (running)
         {
-            int width = Math.Max(UiDrawing.Scale(this, 12), inner.Width / 4);
-            int x = inner.Left + (inner.Width + width) * step / 100 - width;
-            var segment = Rectangle.Intersect(inner, new Rectangle(x, inner.Top, width, inner.Height));
-            if (segment.Width > 0) e.Graphics.FillRectangle(accent, segment);
+            int width = Math.Max(UiDrawing.Scale(this, 12), Width / 4);
+            int x = (Width + width) * step / 100 - width;
+            var segment = Rectangle.Intersect(ClientRectangle, new Rectangle(x, 0, width, Height));
+            if (segment.Width > 0) g.FillRectangle(accent, segment);
         }
-        e.Graphics.DrawRectangle(edge, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        g.Restore(state);
     }
 
     protected override void Dispose(bool disposing)

@@ -16,7 +16,7 @@ Select the components you want under **Backup contents**. XivBackup writes a ZIP
 
 ## Reading the result
 
-Every completed ZIP includes `RESTORE.md` and `manifest/backup-report.txt`. The report lists the included components, warnings and the JustBackup file hash when available. The activity log and **Open Log** provide details about the run.
+Every completed ZIP includes `RESTORE.md` and `manifest/backup-report.txt`. The report lists the included components, warnings and the JustBackup file hash when available. The activity log starts collapsed, opens when a backup starts, and can be toggled with **Show**/**Hide** in its header. **Open Log** opens the saved log file for details about the run.
 
 XivBackup verifies the ZIP entries against their written lengths and SHA-256 hashes before saving the final archive. This verifies the copied bytes. It does not check the contents of an embedded JustBackup archive.
 
@@ -41,4 +41,4 @@ Read the status and log. Check that the output folder is writable and has enough
 
 ### How are settings and themes saved?
 
-The installed app uses `%LOCALAPPDATA%\XivBackup`. Portable copies use the executable folder unless launched with `--data-dir`. With no saved preference, XivBackup follows the Windows app theme on each launch and falls back to light mode if Windows' setting cannot be read. The theme button saves an explicit light or dark choice for the next launch. Other path and content selections are saved when you start a backup.
+The installed app uses `%LOCALAPPDATA%\XivBackup`. Portable copies use the executable folder unless launched with `--data-dir`. With no saved preference, XivBackup follows the Windows app theme on each launch and falls back to light mode if Windows' setting cannot be read. The icon-only theme button's tooltip shows which mode it will switch to; it saves an explicit light or dark choice for the next launch. Other path and content selections are saved when you start a backup.

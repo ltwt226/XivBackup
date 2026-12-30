@@ -1,19 +1,186 @@
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 using XivBackup.App;
+using XivBackup.Core;
 
 namespace XivBackup.Tests;
 
 internal static class AppPresentationTests
 {
-    public static Task PaletteInputBordersMeetContrast()
+    static readonly Dictionary<string, (string Light, string Dark)> ExpectedPalette = new()
     {
+        ["Background"] = ("#F5F4F1", "#161615"),
+        ["Surface"] = ("#FFFFFF", "#1E1E1C"),
+        ["Input"] = ("#FAF9F7", "#252422"),
+        ["Ink"] = ("#1C1B19", "#F3F1EC"),
+        ["Muted"] = ("#636059", "#B4AFA6"),
+        ["Border"] = ("#E2DFD9", "#302E2B"),
+        ["BorderStrong"] = ("#8A857B", "#888379"),
+        ["Accent"] = ("#6F3A78", "#DCA8E8"),
+        ["PrimaryText"] = ("#FFFFFF", "#1C1020"),
+        ["Hover"] = ("#EFECE7", "#2B2A27"),
+        ["PrimaryHover"] = ("#5E3065", "#E8C2F2"),
+        ["DisabledBack"] = ("#F0EEE9", "#252421"),
+        ["DisabledText"] = ("#6B6760", "#959087"),
+        ["Log"] = ("#FAF9F7", "#121211"),
+        ["LogText"] = ("#2A2825", "#E7E5DF"),
+        ["ReadyText"] = ("#6F3A78", "#DCA8E8"),
+        ["SuccessText"] = ("#1E6B47", "#84D6A7"),
+        ["WarningText"] = ("#7A5200", "#EDCF7B"),
+        ["FailedText"] = ("#B3261E", "#FF9E97"),
+        ["RunningText"] = ("#6F3A78", "#DCA8E8")
+    };
+
+    public static Task PaletteUsesExpectedTokens()
+    {
+        foreach (var (key, values) in ExpectedPalette)
+        {
+            Assert.Equal(ColorTranslator.FromHtml(values.Light).ToArgb(), ThemePalette.For("Light")[key].ToArgb());
+            Assert.Equal(ColorTranslator.FromHtml(values.Dark).ToArgb(), ThemePalette.For("Dark")[key].ToArgb());
+        }
+        return Task.CompletedTask;
+    }
+
+    public static Task PaletteMeetsContrast()
+    {
+        var textPairs = new[] {
+            ("Ink","Background"), ("Ink","Surface"), ("Ink","Input"), ("Ink","Hover"),
+            ("Muted","Background"), ("Muted","Surface"), ("Muted","Input"),
+            ("PrimaryText","Accent"), ("PrimaryText","PrimaryHover"), ("LogText","Log"),
+            ("DisabledText","DisabledBack"), ("DisabledText","Surface"),
+            ("ReadyText","Background"), ("ReadyText","Surface"),
+            ("RunningText","Background"), ("RunningText","Surface"),
+            ("SuccessText","Background"), ("SuccessText","Surface"),
+            ("WarningText","Background"), ("WarningText","Surface"),
+            ("FailedText","Background"), ("FailedText","Surface")
+        };
+        var uiPairs = new[] {
+            ("Accent","Background"), ("Accent","Surface"), ("Accent","Input"),
+            ("BorderStrong","Surface"), ("BorderStrong","Input")
+        };
         foreach (var theme in new[] { "Light", "Dark" })
         {
-            var palette = ThemePalette.For(theme);
-            foreach (var background in new[] { "Surface", "Input" })
-                Assert.True(Contrast(palette["BorderStrong"], palette[background]) >= 3.0);
+            var p = ThemePalette.For(theme);
+            foreach (var (fg, bg) in textPairs) Assert.True(Contrast(p[fg], p[bg]) >= 4.5);
+            foreach (var (fg, bg) in uiPairs) Assert.True(Contrast(p[fg], p[bg]) >= 3.0);
         }
+        return Task.CompletedTask;
+    }
+
+    public static Task UiFontsChooseInstalledFamiliesWithFallbacks()
+    {
+        static HashSet<string> Set(params string[] names) => new(names);
+        var all = UiFontCatalog.Resolve(Set("Segoe UI Variable Display", "Segoe UI Variable Text", "Cascadia Mono", "Segoe UI", "Consolas"));
+        Assert.Equal("Segoe UI Variable Display", all.Display);
+        Assert.Equal("Segoe UI Variable Text", all.Text);
+        Assert.Equal("Cascadia Mono", all.Mono);
+        var fallback = UiFontCatalog.Resolve(Set("Segoe UI", "Consolas"));
+        Assert.Equal("Segoe UI", fallback.Display);
+        Assert.Equal("Segoe UI", fallback.Text);
+        Assert.Equal("Consolas", fallback.Mono);
+        var partial = UiFontCatalog.Resolve(Set("Segoe UI Variable Display", "Segoe UI", "Consolas"));
+        Assert.Equal("Segoe UI Variable Display", partial.Display);
+        Assert.Equal("Segoe UI", partial.Text);
+        Assert.Equal("Consolas", partial.Mono);
+        return Task.CompletedTask;
+    }
+
+    public static Task ExpandedLogBodyFollowsHeightBudget()
+    {
+        Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(681, false, 1.0));
+        Assert.Equal(113, UiLayout.ExpandedLogBodyHeight(681, true, 1.0));
+        Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(760, true, 1.0));
+        Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(1200, true, 1.0));
+        Assert.Equal(72, UiLayout.ExpandedLogBodyHeight(500, true, 1.0));
+        Assert.Equal(170, UiLayout.ExpandedLogBodyHeight(1022, true, 1.5));
+        Assert.Equal(216, UiLayout.ExpandedLogBodyHeight(1022, false, 1.5));
+        return Task.CompletedTask;
+    }
+
+    public static Task ScaledLayoutMetricsFollowDpi()
+    {
+        Assert.Equal(44, UiLayout.Scaled(UiLayout.ActivityHeaderHeight, 1.0));
+        Assert.Equal(66, UiLayout.Scaled(UiLayout.ActivityHeaderHeight, 1.5));
+        Assert.Equal(60, UiLayout.Scaled(UiLayout.NoticeRowHeight, 1.0));
+        Assert.Equal(90, UiLayout.Scaled(UiLayout.NoticeRowHeight, 1.5));
+        Assert.Equal(4, UiLayout.Scaled(UiLayout.ProgressRowHeight, 1.0));
+        Assert.Equal(6, UiLayout.Scaled(UiLayout.ProgressRowHeight, 1.5));
+        return Task.CompletedTask;
+    }
+
+    public static Task BoundedLayoutHeightsLimitStretch()
+    {
+        var d = UiLayout.CalculateHeights(760, false, false, 1.0);
+        Assert.Equal(576, d.WorkspaceRowHeight); Assert.Equal(0, d.LogBodyHeight);
+        var dn = UiLayout.CalculateHeights(760, true, false, 1.0);
+        Assert.Equal(516, dn.WorkspaceRowHeight); Assert.Equal(0, dn.LogBodyHeight);
+        var e = UiLayout.CalculateHeights(760, false, true, 1.0);
+        Assert.Equal(432, e.WorkspaceRowHeight); Assert.Equal(144, e.LogBodyHeight);
+        var min = UiLayout.CalculateHeights(681, true, true, 1.0);
+        Assert.Equal(324, min.WorkspaceRowHeight); Assert.Equal(113, min.LogBodyHeight);
+        var tallCollapsed = UiLayout.CalculateHeights(1408, false, false, 1.0);
+        Assert.Equal(576, tallCollapsed.WorkspaceRowHeight); Assert.Equal(0, tallCollapsed.LogBodyHeight);
+        var tallExpanded = UiLayout.CalculateHeights(1408, false, true, 1.0);
+        Assert.Equal(576, tallExpanded.WorkspaceRowHeight); Assert.Equal(320, tallExpanded.LogBodyHeight);
+        var mid = UiLayout.CalculateHeights(1000, false, true, 1.0);
+        Assert.Equal(576, mid.WorkspaceRowHeight); Assert.Equal(240, mid.LogBodyHeight);
+        var near = UiLayout.CalculateHeights(900, false, true, 1.0);
+        Assert.Equal(572, near.WorkspaceRowHeight); Assert.Equal(144, near.LogBodyHeight);
+        return Task.CompletedTask;
+    }
+
+    public static Task FormUsesBoundedContentColumn()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var shell = (TableLayoutPanel)typeof(MainForm).GetField("shellLayout", flags)!.GetValue(form)!;
+        var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+        var update = typeof(MainForm).GetMethod("UpdateResponsiveLayout", flags)!;
+        form.ClientSize = new Size(2560, 1408);
+        update.Invoke(form, null);
+        Assert.Equal(1120, (int)shell.ColumnStyles[1].Width);
+        Assert.Equal(576, (int)root.RowStyles[2].Height);
+        Assert.Equal(44, (int)root.RowStyles[4].Height);
+        form.ClientSize = new Size(1080, 760);
+        update.Invoke(form, null);
+        Assert.Equal(1032, (int)shell.ColumnStyles[1].Width);
+        Assert.Equal(576, (int)root.RowStyles[2].Height);
+        Assert.Equal(44, (int)root.RowStyles[4].Height);
+        return Task.CompletedTask;
+    }
+
+    public static Task FormUsesDpiAutoScaling()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        Assert.Equal(AutoScaleMode.Dpi, form.AutoScaleMode);
+        return Task.CompletedTask;
+    }
+
+    public static Task ActivityContentClipsToPanelOutline()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        form.ClientSize = new Size(1080, 760);
+        _ = form.Handle;
+        form.PerformLayout();
+        Application.DoEvents();
+        var field = typeof(MainForm).GetField("activityLayout", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (field is null) throw new Exception("activityLayout field missing");
+        var layout = field.GetValue(form) as TableLayoutPanel;
+        if (layout is null) throw new Exception("activityLayout is not a TableLayoutPanel");
+        if (!(layout.Width > 10 && layout.Height > 10)) throw new Exception($"activityLayout too small: {layout.Width}x{layout.Height}");
+        var region = layout.Region;
+        if (region is null) throw new Exception("activityLayout.Region is null");
+        using var graphics = Graphics.FromHwnd(form.Handle);
+        var bounds = region.GetBounds(graphics);
+        if (!(bounds.Left >= 1.5 && bounds.Top >= 1.5)) throw new Exception($"region bounds not inset: {bounds}");
+        if (!(bounds.Right <= layout.Width - 1.5 && bounds.Bottom <= layout.Height - 1.5)) throw new Exception($"region bounds too large: {bounds} in {layout.Width}x{layout.Height}");
         return Task.CompletedTask;
     }
 
