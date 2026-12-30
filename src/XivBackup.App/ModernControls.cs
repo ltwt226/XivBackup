@@ -107,7 +107,7 @@ internal sealed class BrandMark : Control
 
 internal sealed class OptionCheckBox : CheckBox
 {
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal string Detail { get; init; } = "";
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal string Detail { get; set; } = "";
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal bool Indented { get; init; }
     ThemePalette? palette;
     bool hovered;
@@ -134,30 +134,34 @@ internal sealed class OptionCheckBox : CheckBox
         if (hovered && Enabled)
         {
             using var hover = new SolidBrush(p["Hover"]);
-            using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), s(8));
+            using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), s(4));
             g.FillPath(hover, shape);
         }
-        int left = s(8) + (Indented ? s(12) : 0), size = s(19), top = (Height - size) / 2;
-        using var box = UiDrawing.Rounded(new(left, top, size, size), s(5));
-        using var fill = new SolidBrush(Checked && Enabled ? p["Accent"] : p["Input"]);
-        using var edge = new Pen(Checked && Enabled ? p["Accent"] : p["BorderStrong"], s(1));
+        int left = s(8) + (Indented ? s(12) : 0), size = s(18), top = (Height - size) / 2;
+        Color boxFill, boxEdge, checkColor;
+        if (!Enabled) { boxFill = p["DisabledBack"]; boxEdge = p["DisabledText"]; checkColor = p["DisabledText"]; }
+        else if (Checked) { boxFill = p["Accent"]; boxEdge = p["Accent"]; checkColor = p["PrimaryText"]; }
+        else { boxFill = p["Input"]; boxEdge = p["BorderStrong"]; checkColor = p["PrimaryText"]; }
+        using var box = UiDrawing.Rounded(new(left, top, size, size), s(4));
+        using var fill = new SolidBrush(boxFill);
+        using var edge = new Pen(boxEdge, s(1));
         g.FillPath(fill, box); g.DrawPath(edge, box);
         if (Checked)
         {
-            using var check = new Pen(Enabled ? p["PrimaryText"] : p["Muted"], s(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-            g.DrawLines(check, [new PointF(left + s(4), top + s(10)), new(left + s(8), top + s(14)), new(left + s(15), top + s(5))]);
+            using var check = new Pen(checkColor, s(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            g.DrawLines(check, [new PointF(left + s(4), top + s(9)), new(left + s(7), top + s(13)), new(left + s(14), top + s(6))]);
         }
         int textLeft = left + size + s(10);
         var title = new Rectangle(textLeft, 0, Math.Max(0, Width - textLeft - s(4)), Height / 2 + s(3));
         var detail = new Rectangle(textLeft, title.Bottom - s(2), title.Width, Height - title.Bottom + s(2));
-        TextRenderer.DrawText(g, Text, Font, title, Enabled ? p["Ink"] : p["Muted"], TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        using var detailFont = new Font(Font.FontFamily, Math.Max(8, Font.Size - 1), FontStyle.Regular);
-        TextRenderer.DrawText(g, Detail, detailFont, detail, p["Muted"], TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, Text, Font, title, Enabled ? p["Ink"] : p["DisabledText"], TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        using var detailFont = new Font(Font.FontFamily, Math.Max(8f, Font.Size - 1.5f), FontStyle.Regular);
+        TextRenderer.DrawText(g, Detail, detailFont, detail, Enabled ? p["Muted"] : p["DisabledText"], TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         if (Focused && ShowFocusCues)
         {
             int margin = s(1);
-            using var focus = UiDrawing.Rounded(new(margin, margin, Width - margin * 2 - 1, Height - margin * 2 - 1), s(8));
-            using var pen = new Pen(p["Accent"], s(1));
+            using var focus = UiDrawing.Rounded(new(margin, margin, Width - margin * 2 - 1, Height - margin * 2 - 1), s(4));
+            using var pen = new Pen(p["Accent"], s(2));
             g.DrawPath(pen, focus);
         }
     }
@@ -171,7 +175,7 @@ internal sealed class StatusMark : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        int size = Math.Min(UiDrawing.Scale(this, 9), Math.Min(Width, Height));
+        int size = Math.Min(UiDrawing.Scale(this, 8), Math.Min(Width, Height));
         using var fill = new SolidBrush(color);
         e.Graphics.FillEllipse(fill, 0, (Height - size) / 2, size, size);
     }

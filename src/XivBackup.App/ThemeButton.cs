@@ -29,35 +29,52 @@ internal sealed class ThemeButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         if (palette is not { } p || Width < 4 || Height < 4) return;
-        bool primary = Tag as string == "primary";
-        Color back = !Enabled ? p["DisabledBack"] : primary
-            ? (hovered || pressed ? p["PrimaryHover"] : p["Accent"])
-            : (hovered || pressed ? p["Hover"] : p["Surface"]);
+        string tag = Tag as string ?? "";
+        string variant = tag == "primary" ? "primary" : tag == "secondary" ? "secondary" : "ghost";
+        bool primary = variant == "primary";
+        bool secondary = variant == "secondary";
+        bool active = hovered || pressed;
         Color text = !Enabled ? p["DisabledText"] : primary ? p["PrimaryText"] : p["Ink"];
-        Color edge = primary && Enabled ? back : p["BorderStrong"];
+        Color? fill = primary
+            ? (!Enabled ? p["DisabledBack"] : active ? p["PrimaryHover"] : p["Accent"])
+            : secondary
+                ? (!Enabled ? p["DisabledBack"] : active ? p["Hover"] : p["Surface"])
+                : (Enabled && active ? p["Hover"] : null);
+        Color? edge = secondary ? (Enabled ? p["BorderStrong"] : p["DisabledText"]) : null;
+
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), UiDrawing.Scale(this, 8));
-        using var fill = new SolidBrush(back);
-        using var border = new Pen(edge, UiDrawing.Scale(this, 1));
-        g.FillPath(fill, shape); g.DrawPath(border, shape);
-        int iconSize = UiDrawing.Scale(this, 16), gap = UiDrawing.Scale(this, 7);
-        var flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
-        int textWidth = TextRenderer.MeasureText(g, Text, Font, Size.Empty, flags | TextFormatFlags.NoPadding).Width;
-        int total = textWidth + (Icon == ButtonIcon.None ? 0 : iconSize + gap);
+        using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), UiDrawing.Scale(this, 4));
+        if (fill is { } fillColor)
+        {
+            using var brush = new SolidBrush(fillColor);
+            g.FillPath(brush, shape);
+        }
+        if (edge is { } edgeColor)
+        {
+            using var border = new Pen(edgeColor, UiDrawing.Scale(this, 1));
+            g.DrawPath(border, shape);
+        }
+
+        int iconSize = UiDrawing.Scale(this, 16), gap = UiDrawing.Scale(this, 6);
+        var flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+        int textWidth = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(g, Text, Font, Size.Empty, flags).Width;
+        int iconBlock = Icon == ButtonIcon.None ? 0 : iconSize + (textWidth > 0 ? gap : 0);
+        int total = textWidth + iconBlock;
         int left = Math.Max(UiDrawing.Scale(this, 4), (Width - total) / 2);
         if (Icon != ButtonIcon.None)
         {
             UiDrawing.Icon(g, new(left, (Height - iconSize) / 2, iconSize, iconSize), Icon, text);
-            left += iconSize + gap;
+            left += iconBlock;
         }
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(left, 0, Math.Max(0, Width - left - UiDrawing.Scale(this, 3)), Height), text, flags | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        if (textWidth > 0)
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(left, 0, Math.Max(0, Width - left - UiDrawing.Scale(this, 4)), Height), text, flags | TextFormatFlags.EndEllipsis);
         if (Focused && ShowFocusCues)
         {
             int inset = UiDrawing.Scale(this, 2);
-            using var focus = UiDrawing.Rounded(new(inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1), UiDrawing.Scale(this, 6));
-            using var pen = new Pen(primary ? text : p["Accent"], UiDrawing.Scale(this, 2));
+            using var focus = UiDrawing.Rounded(new(inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1), UiDrawing.Scale(this, 3));
+            using var pen = new Pen(primary ? p["PrimaryText"] : p["Accent"], UiDrawing.Scale(this, 2));
             g.DrawPath(pen, focus);
         }
     }

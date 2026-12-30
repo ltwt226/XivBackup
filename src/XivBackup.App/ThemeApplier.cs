@@ -16,7 +16,7 @@ internal static class ThemeApplier
         if (root is Label) root.BackColor = Color.Transparent;
         if (root is RoundedSurface surface)
         {
-            surface.FillColor = p[role switch { "input" => "Input", "logframe" => "Log", _ => "Surface" }];
+            surface.FillColor = p[role == "input" ? "Input" : role == "logframe" ? "Log" : "Surface"];
             surface.EdgeColor = p[role == "input" ? "BorderStrong" : "Border"];
             surface.ForeColor = p["Accent"];
         }
@@ -29,10 +29,13 @@ internal static class ThemeApplier
         foreach (Control child in root.Controls) Apply(child, p);
         switch (role)
         {
-            case "cardbody": root.BackColor = p["Surface"]; break;
-            case "loglayout": root.BackColor = p["Log"]; break;
+            case "surface": root.BackColor = p["Surface"]; break;
+            case "hairline": root.BackColor = p["Border"]; break;
             case "muted": root.ForeColor = p["Muted"]; break;
             case "log": root.BackColor = p["Log"]; root.ForeColor = p["LogText"]; break;
+            case "cardbody": root.BackColor = p["Surface"]; break;
+            case "logframe": root.BackColor = p["Log"]; break;
+            case "loglayout": root.BackColor = p["Log"]; break;
         }
         root.Invalidate();
     }
