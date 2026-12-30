@@ -182,6 +182,12 @@ internal static class Program
             ("Encryption layout fits at zoom and minimum size", AppPresentationTests.EncryptionLayoutFitsAtZoomAndMinimumSize),
             ("History decrypt action follows encrypted selection", AppPresentationTests.HistoryDecryptEnablementFollowsSelection),
             ("Encrypted report extraction uses password", AppPresentationTests.EncryptedReportExtractionUsesPassword),
+            ("Motion tokens and easing curves", MotionTests.TokensAndEasingCurves),
+            ("Motion color lerp interpolates and clamps", MotionTests.ColorLerpInterpolatesAndClamps),
+            ("Reduced motion snaps animations synchronously", MotionTests.ReducedMotionSnapsAnimationsSynchronously),
+            ("Motion timer animates completes and cancel stops", MotionTests.TimerAnimatesCompletesAndCancelStops),
+            ("Should animate requires visible handled control", MotionTests.ShouldAnimateRequiresVisibleHandledControlAndEnabled),
+            ("Motion capture returns null for unavailable controls", MotionTests.CaptureReturnsNullForUnavailableControls),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
