@@ -104,6 +104,8 @@ internal static class Program
             ("Manifest HTML ledger structure and order", RenderingTests.ManifestHtmlLedgerStructureAndOrder),
             ("Manifest HTML status badges and placeholders", RenderingTests.ManifestHtmlStatusBadgesAndPlaceholders),
             ("Manifest HTML theme and accessibility contract", RenderingTests.ManifestHtmlThemeAccessibilityContract),
+            ("Manifest HTML filter and script contract", RenderingTests.ManifestHtmlFilterAndScriptContract),
+            ("Manifest HTML motion honors reduced motion", RenderingTests.ManifestHtmlMotionHonorsReducedMotion),
             ("Manifest HTML links only safe HTTP URLs", RenderingTests.ManifestHtmlLinksOnlySafeHttpUrls),
             ("Manifest HTML orphan section follows flag", RenderingTests.ManifestHtmlOrphanSectionHonorsFlag),
             ("Manifest HTML is culture invariant", RenderingTests.ManifestHtmlIsCultureInvariant),

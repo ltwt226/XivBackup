@@ -131,7 +131,7 @@ internal static class RenderingTests
         Assert.True(html.Contains("<code>&lt;img src=x onerror=alert(1)&gt;</code>"));
         Assert.True(html.Contains("Orphan &lt;b&gt; (Off, Prio 7)"));
         Assert.True(html.Contains("<dt>Generated</dt><dd>2026-01-02 03:04:05</dd>"));
-        Assert.True(!html.Contains("<table") && !html.Contains("<script") && !html.Contains("<img") && !html.Contains("<b>") && !html.Contains("<i>"));
+        Assert.True(!html.Contains("<table") && !html.Contains("<script>alert(1)") && !html.Contains("<img") && !html.Contains("<b>") && !html.Contains("<i>"));
         return Task.CompletedTask;
     }
 
@@ -239,25 +239,97 @@ internal static class RenderingTests
         Assert.True(css.Contains("overflow-wrap: anywhere"));
         Assert.True(css.Contains("--content-width: 72rem") && css.Contains("max-width: var(--content-width)"));
         Assert.True(!css.Contains("min-width: 72rem"));
-        Assert.True(!css.Contains("transition:") && !css.Contains("animation:") && !css.Contains("@keyframes"));
         Assert.True(!css.Contains("!important"));
+        Assert.True(css.Contains(".filter-bar") && css.Contains(".search-input") && css.Contains(".clear-button"));
         var (light, dark) = HtmlTokens(html);
         foreach (var (tokens, theme) in new[] { (light, "light"), (dark, "dark") })
         {
             AssertContrast(tokens, "ink", "bg", 4.5, theme);
             AssertContrast(tokens, "ink", "surface", 4.5, theme);
             AssertContrast(tokens, "ink", "well", 4.5, theme);
+            AssertContrast(tokens, "ink", "neutral-bg", 4.5, theme);
             AssertContrast(tokens, "muted", "bg", 4.5, theme);
             AssertContrast(tokens, "muted", "surface", 4.5, theme);
             AssertContrast(tokens, "muted", "well", 4.5, theme);
             AssertContrast(tokens, "accent", "surface", 4.5, theme);
             AssertContrast(tokens, "accent", "bg", 4.5, theme);
+            AssertContrast(tokens, "accent-hover", "surface", 4.5, theme);
             AssertContrast(tokens, "primary-text", "accent", 4.5, theme);
             AssertContrast(tokens, "ok-text", "ok-bg", 4.5, theme);
             AssertContrast(tokens, "warn-text", "warn-bg", 4.5, theme);
+            AssertContrast(tokens, "warn-text", "surface", 4.5, theme);
             AssertContrast(tokens, "border-strong", "surface", 3.0, theme);
             AssertContrast(tokens, "muted", "ok-bg", 4.5, theme);
         }
+        return Task.CompletedTask;
+    }
+
+    public static Task ManifestHtmlFilterAndScriptContract()
+    {
+        const string sentinel = "SENTINEL_SCRIPT_</script>_42";
+        var inv = new Inventory(
+            [new("Folder", "Plain Mod", "Author", "1", "Desc", "https://example.com", [new("Default", true, 10)], "OK", ""),
+             new("Warn Folder", "Warn Mod", "Author", "2", sentinel, "", [new("Other", false, 0)], "Warning", "Bad " + sentinel)],
+            [new("Gone", [new("Default", false, 0)])], 2, 1);
+        string html = ManifestRenderer.Html(inv, new DateTime(2026, 1, 2, 3, 4, 5), true);
+        string css = StyleOf(html);
+        string script = ScriptOf(html);
+        Assert.True(html.Contains("<div class=\"filter-bar\" role=\"search\" aria-label=\"Filter inventory\">"));
+        Assert.True(html.Contains("<label for=\"inventory-search\">Search mods</label>"));
+        Assert.True(html.Contains("<input type=\"search\" id=\"inventory-search\""));
+        Assert.True(html.Contains("autocomplete=\"off\"") && html.Contains("spellcheck=\"false\""));
+        Assert.True(html.Contains("placeholder=\"Name, folder, author, collection…\""));
+        Assert.True(html.Contains("<input type=\"checkbox\" id=\"warnings-only\""));
+        Assert.True(html.Contains("<label for=\"warnings-only\">Warnings only</label>"));
+        Assert.True(html.Contains("<button type=\"button\" class=\"clear-button\" id=\"clear-filters\" aria-label=\"Clear search and filters\">Clear</button>"));
+        Assert.True(html.Contains("<p class=\"filter-status\" id=\"filter-status\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></p>"));
+        Assert.True(html.Contains("<p class=\"filter-empty\" id=\"filter-empty\" hidden>No entries match the current filters.</p>"));
+        Assert.True(css.Contains(".filter-bar { display: none; }"));
+        Assert.True(css.Contains("html.js .filter-bar { display: block; }"));
+        Assert.True(html.Contains("<li class=\"mod-item\" data-warning=\"false\">"));
+        Assert.True(html.Contains("<li class=\"mod-item\" data-warning=\"true\">"));
+        Assert.True(html.Contains("<section id=\"orphans-section\" class=\"orphans\" aria-labelledby=\"orphans-heading\">"));
+        foreach (string expected in new[]
+                 {
+                     "classList.add('js')", "'inventory-search'", "'warnings-only'", "'clear-filters'", "'filter-status'", "'filter-empty'",
+                     ".hidden", "textContent", "addEventListener", "Escape", "data-warning"
+                 })
+            Assert.True(script.Contains(expected));
+        foreach (string banned in new[]
+                 {
+                     "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval", "Function", "fetch",
+                     "XMLHttpRequest", "WebSocket", "localStorage", "sessionStorage", "document.cookie", "location"
+                 })
+            Assert.True(!script.Contains(banned));
+        Assert.True(!script.Contains(sentinel) && !script.Contains("Warn Mod") && !script.Contains("Gone"));
+        Assert.Equal(1, CountOf(html, "<script>"));
+        Assert.True(html.IndexOf("<script>", StringComparison.Ordinal) > html.IndexOf("</main>", StringComparison.Ordinal));
+        Assert.True(css.Contains(".filter-bar, .filter-status, .filter-empty { display: none; }"));
+        Assert.True(css.Contains(".mod-list > li[hidden], .orphan-list > li[hidden], .orphans[hidden] { display: block; }"));
+        return Task.CompletedTask;
+    }
+
+    public static Task ManifestHtmlMotionHonorsReducedMotion()
+    {
+        var inv = new Inventory(
+            [new("Folder", "Name", "Author", "1", "Desc", "https://example.com", [new("Default", true, 10)], "OK", "")], [], 1, 0);
+        string html = ManifestRenderer.Html(inv, new DateTime(2026, 1, 2, 3, 4, 5), false);
+        string css = StyleOf(html);
+        const string marker = "@media (prefers-reduced-motion: no-preference)";
+        int start = css.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        string block = CssBlockAt(css, start);
+        Assert.True(block.Contains("transition:"));
+        Assert.True(block.Contains("animation:"));
+        Assert.True(block.Contains("@keyframes entry-in"));
+        string outside = css.Remove(start, block.Length);
+        Assert.True(!outside.Contains("transition:") && !outside.Contains("@keyframes"));
+        Assert.True(css.Contains("--motion-fast: 140ms"));
+        Assert.True(css.Contains("--motion-slow: 180ms"));
+        Assert.True(css.Contains("--ease: cubic-bezier(0.2, 0, 0, 1)"));
+        Assert.True(css.Contains(".mod-entry, .orphan-item { animation: none; }"));
+        Assert.True(!outside.Replace(".mod-entry, .orphan-item { animation: none; }", "", StringComparison.Ordinal).Contains("animation:"));
+        Assert.True(!css.Contains("!important"));
         return Task.CompletedTask;
     }
 
@@ -298,18 +370,56 @@ internal static class RenderingTests
         string html = ManifestRenderer.Html(inventory, new DateTime(2026, 1, 2, 3, 4, 5), false);
         Assert.True(html.StartsWith("<!DOCTYPE html>", StringComparison.Ordinal));
         Assert.True(html.Contains("<meta charset=\"utf-8\">"));
-        Assert.True(html.Contains("<style>") && html.Contains("</style>"));
+        Assert.True(html.Contains("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'\">"));
+        Assert.Equal(1, CountOf(html, "<style>"));
+        Assert.True(html.Contains("</style>"));
+        Assert.Equal(1, CountOf(html, "<script>"));
+        Assert.True(html.Contains("</script>"));
+        Assert.True(!html.Contains("<script ", StringComparison.OrdinalIgnoreCase));
+        Assert.True(!html.Contains("type=\"module\"", StringComparison.OrdinalIgnoreCase));
         int body = html.IndexOf("<body>", StringComparison.Ordinal);
-        Assert.True(body > 0 && !html[..body].Contains("http", StringComparison.OrdinalIgnoreCase));
+        Assert.True(body > 0 && !html[..body].Contains("http://", StringComparison.OrdinalIgnoreCase)
+            && !html[..body].Contains("https://", StringComparison.OrdinalIgnoreCase));
         foreach (string forbidden in new[]
-                 { "<script", "<link", "@import", "url(", "src=", "<img", "<iframe", "<object", "<embed" })
+                 { "<link", "@import", "url(", "src=", "<img", "<iframe", "<object", "<embed" })
             Assert.True(!html.Contains(forbidden, StringComparison.OrdinalIgnoreCase));
         return Task.CompletedTask;
     }
 
+    static string StyleOf(string html) =>
+        html[(html.IndexOf("<style>", StringComparison.Ordinal) + 7)..html.IndexOf("</style>", StringComparison.Ordinal)];
+
+    static string ScriptOf(string html)
+    {
+        int start = html.IndexOf("<script>", StringComparison.Ordinal) + 8;
+        int end = html.IndexOf("</script>", start, StringComparison.Ordinal);
+        Assert.True(start > 7 && end > start);
+        return html[start..end];
+    }
+
+    static int CountOf(string text, string token)
+    {
+        int count = 0, index = 0;
+        while ((index = text.IndexOf(token, index, StringComparison.Ordinal)) >= 0) { count++; index += token.Length; }
+        return count;
+    }
+
+    static string CssBlockAt(string css, int start)
+    {
+        int open = css.IndexOf('{', start);
+        Assert.True(open > start);
+        int depth = 0;
+        for (int i = open; i < css.Length; i++)
+        {
+            if (css[i] == '{') depth++;
+            else if (css[i] == '}' && --depth == 0) return css[start..(i + 1)];
+        }
+        throw new Exception("Unclosed CSS block");
+    }
+
     static (Dictionary<string, string> Light, Dictionary<string, string> Dark) HtmlTokens(string html)
     {
-        string css = html[(html.IndexOf("<style>", StringComparison.Ordinal) + 7)..html.IndexOf("</style>", StringComparison.Ordinal)];
+        string css = StyleOf(html);
         var lightMatch = System.Text.RegularExpressions.Regex.Match(css, @":root\s*\{(?<body>[^}]*)\}", System.Text.RegularExpressions.RegexOptions.Singleline);
         var darkMatch = System.Text.RegularExpressions.Regex.Match(css, @"@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{(?<body>[^}]*)\}", System.Text.RegularExpressions.RegexOptions.Singleline);
         static Dictionary<string, string> Parse(string body) => System.Text.RegularExpressions.Regex

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
 <title>FFXIV Mod Inventory</title>
 <style>
 :root {
@@ -46,6 +47,9 @@
   --radius-md: 8px;
   --radius-lg: 10px;
   --content-width: 72rem;
+  --motion-fast: 140ms;
+  --motion-slow: 180ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -137,6 +141,83 @@ h2 { margin-bottom: var(--space-4); font-size: var(--text-lg); line-height: 1.25
 .summary-item--generated dd { padding-top: 0.4rem; font-family: var(--font-mono); font-size: 1rem; font-weight: 500; }
 .summary-item--warn dd { color: var(--warn-text); }
 .summary-item--excluded dd { color: var(--muted); }
+.filter-bar { display: none; }
+html.js .filter-bar { display: block; }
+.filter-surface {
+  margin-top: var(--space-6);
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.filter-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: var(--space-3) var(--space-4);
+}
+.filter-field { display: grid; gap: var(--space-1); min-width: 0; }
+.filter-field label, .filter-toggle, .filter-status { font-size: var(--text-sm); }
+.filter-field label {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.search-input {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.7rem;
+  background: var(--well);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.search-input::placeholder { color: var(--muted); opacity: 1; }
+.search-input:hover { border-color: var(--accent); }
+.search-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.5rem;
+  padding: 0 var(--space-1);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.filter-toggle label { display: inline-flex; align-items: center; min-height: 2.5rem; cursor: pointer; }
+.filter-checkbox { width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--accent); }
+.filter-checkbox:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.clear-button {
+  min-height: 2.5rem;
+  padding: 0.4rem 0.9rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.clear-button:hover { background: var(--neutral-bg); border-color: var(--accent); }
+.clear-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.filter-status { grid-column: 1 / -1; min-height: 1.3rem; margin: 0; color: var(--muted); }
+.filter-empty {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-5);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--muted);
+  text-align: center;
+}
 .mods, .orphans { margin-top: var(--space-10); }
 .orphans { margin-top: var(--space-12); }
 .orphans > p { max-width: 70ch; margin: 0 0 var(--space-4); color: var(--muted); }
@@ -270,9 +351,24 @@ a.website-link:focus-visible { outline: 2px solid var(--accent); outline-offset:
   }
   .mod-entry { padding: var(--space-4) var(--space-5); }
   .orphan-item { grid-template-columns: minmax(0, 1fr); }
+  .filter-controls { grid-template-columns: minmax(0, 1fr) auto; }
+  .filter-field { grid-column: 1 / -1; }
+  .filter-status { grid-column: 1 / -1; }
 }
 @media (max-width: 30rem) {
   .summary { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes entry-in {
+    from { opacity: 0; transform: translateY(2px); }
+    to { opacity: 1; transform: none; }
+  }
+  .mod-entry, .orphan-item { animation: entry-in var(--motion-slow) var(--ease) both; }
+  a.website-link, .collection-chip, .search-input, .clear-button, .badge, .filter-toggle, .filter-checkbox {
+    transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease),
+      border-color var(--motion-fast) var(--ease), text-decoration-color var(--motion-fast) var(--ease),
+      outline-color var(--motion-fast) var(--ease);
+  }
 }
 @media print {
   :root {
@@ -304,7 +400,9 @@ a.website-link:focus-visible { outline: 2px solid var(--accent); outline-offset:
   .summary-item--warn dd, .summary-item--excluded dd, .entry-warning, .collection-chip--off, .empty, a.website-link { color: #000000; }
   .badge, .collection-chip { background: #FFFFFF; border-color: #555555; color: #000000; }
   .entry-warning { background: #FFFFFF; border-color: #555555; border-left-color: #000000; }
+  html.js .filter-bar, .filter-status, .filter-empty { display: none; }
   .mod-list > li[hidden], .orphan-list > li[hidden], .orphans[hidden] { display: block; }
+  .mod-entry, .orphan-item { animation: none; }
   .mod-entry, .orphan-item { break-inside: avoid; }
   h2, h3 { break-after: avoid; }
 }
@@ -323,6 +421,20 @@ a.website-link:focus-visible { outline: 2px solid var(--accent); outline-offset:
 <div class="summary-item"><dt>Orphaned Penumbra entries</dt><dd>1</dd></div>
 </dl>
 </header>
+<div class="filter-bar" role="search" aria-label="Filter inventory">
+<div class="filter-surface">
+<div class="filter-controls">
+<div class="filter-field">
+<label for="inventory-search">Search mods</label>
+<input type="search" id="inventory-search" class="search-input" autocomplete="off" spellcheck="false" placeholder="Name, folder, author, collection…">
+</div>
+<div class="filter-toggle"><input type="checkbox" id="warnings-only" class="filter-checkbox"><label for="warnings-only">Warnings only</label></div>
+<button type="button" class="clear-button" id="clear-filters" aria-label="Clear search and filters">Clear</button>
+<p class="filter-status" id="filter-status" role="status" aria-live="polite" aria-atomic="true"></p>
+</div>
+</div>
+</div>
+<p class="filter-empty" id="filter-empty" hidden>No entries match the current filters.</p>
 <section class="mods" aria-labelledby="mods-heading">
 <h2 id="mods-heading">Mods</h2>
 <ol id="mod-list" class="mod-list">
@@ -344,7 +456,7 @@ a.website-link:focus-visible { outline: 2px solid var(--accent); outline-offset:
 </li>
 </ol>
 </section>
-<section class="orphans" aria-labelledby="orphans-heading">
+<section id="orphans-section" class="orphans" aria-labelledby="orphans-heading">
 <h2 id="orphans-heading">Orphaned Penumbra Entries</h2>
 <p>These folder names appear in Penumbra collection JSONs but were not found on disk:</p>
 <ul id="orphan-list" class="orphan-list">
@@ -358,5 +470,94 @@ a.website-link:focus-visible { outline: 2px solid var(--accent); outline-offset:
 </ul>
 </section>
 </main>
+<script>
+(function () {
+  var root = document.documentElement;
+  root.classList.add('js');
+  var search = document.getElementById('inventory-search');
+  var warningsOnly = document.getElementById('warnings-only');
+  var clear = document.getElementById('clear-filters');
+  var status = document.getElementById('filter-status');
+  var empty = document.getElementById('filter-empty');
+  var orphanSection = document.getElementById('orphans-section');
+  var modNodes = document.querySelectorAll('#mod-list .mod-item');
+  var orphanNodes = document.querySelectorAll('#orphan-list .orphan-item');
+  var mods = [];
+  var orphans = [];
+  function text(node) { return node ? node.textContent : ''; }
+  function register(node, warning, haystack) { return { node: node, warning: warning, haystack: haystack.toLowerCase() }; }
+  var i;
+  for (i = 0; i < modNodes.length; i++) {
+    var item = modNodes[i];
+    var parts = [text(item.querySelector('h3')), text(item.querySelector('.badge')), text(item.querySelector('.entry-warning'))];
+    var fields = item.querySelectorAll('.field dd');
+    for (var f = 0; f < fields.length; f++) parts.push(text(fields[f]));
+    mods.push(register(item, item.getAttribute('data-warning') === 'true', parts.join(' ')));
+  }
+  for (i = 0; i < orphanNodes.length; i++) {
+    var orphanItem = orphanNodes[i];
+    var orphanParts = [text(orphanItem.querySelector('code')), text(orphanItem.querySelector('.collection-list'))];
+    orphans.push(register(orphanItem, false, orphanParts.join(' ')));
+  }
+  var modCount = mods.length;
+  var orphanCount = orphans.length;
+  function queryTerms() {
+    var raw = search.value.trim().toLowerCase();
+    return raw.length === 0 ? [] : raw.split(/\s+/);
+  }
+  function matches(entry, terms, onlyWarnings) {
+    if (onlyWarnings && !entry.warning) return false;
+    for (var t = 0; t < terms.length; t++) {
+      if (entry.haystack.indexOf(terms[t]) === -1) return false;
+    }
+    return true;
+  }
+  function plural(count, one, many) { return count === 1 ? one : many; }
+  function update() {
+    var terms = queryTerms();
+    var onlyWarnings = warningsOnly.checked;
+    var active = terms.length > 0 || onlyWarnings;
+    var shownMods = 0;
+    var shownOrphans = 0;
+    var index;
+    for (index = 0; index < mods.length; index++) {
+      var showMod = matches(mods[index], terms, onlyWarnings);
+      mods[index].node.hidden = !showMod;
+      if (showMod) shownMods++;
+    }
+    for (index = 0; index < orphans.length; index++) {
+      var showOrphan = matches(orphans[index], terms, onlyWarnings);
+      orphans[index].node.hidden = !showOrphan;
+      if (showOrphan) shownOrphans++;
+    }
+    if (orphanSection) orphanSection.hidden = shownOrphans === 0;
+    var totalEntries = modCount + orphanCount;
+    empty.hidden = !(active && totalEntries > 0 && shownMods + shownOrphans === 0);
+    var modLabel = plural(modCount, 'mod', 'mods');
+    var orphanLabel = plural(orphanCount, 'orphaned entry', 'orphaned entries');
+    if (!active) {
+      status.textContent = 'Showing all ' + modCount + ' ' + modLabel + (orphanCount > 0 ? ' and ' + orphanCount + ' ' + orphanLabel : '');
+    } else {
+      status.textContent = 'Showing ' + shownMods + ' of ' + modCount + ' ' + modLabel + (orphanCount > 0 ? ' and ' + shownOrphans + ' of ' + orphanCount + ' ' + orphanLabel : '');
+    }
+  }
+  search.addEventListener('input', update);
+  warningsOnly.addEventListener('change', update);
+  search.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && search.value.length > 0) {
+      event.preventDefault();
+      search.value = '';
+      update();
+    }
+  });
+  clear.addEventListener('click', function () {
+    search.value = '';
+    warningsOnly.checked = false;
+    update();
+    search.focus();
+  });
+  update();
+})();
+</script>
 </body>
 </html>
