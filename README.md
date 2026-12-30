@@ -51,7 +51,8 @@ For source builds and instructions on producing the installer, see the [developm
 - **JustBackup folder** is where the app looks for the newest `.zip` or `.7z`. Use **Archive override (once)** to choose a different archive. Clear the field to resume automatic discovery.
 - **Output folder** is where the finished ZIP is saved. The default is the `out` folder in the app's data directory.
 - **Orphaned entries** adds uninstalled mods still referenced by Penumbra to the manifest. It is off by default.
-- **Dark mode** and **Light mode** switch the theme and remember your choice. Until you choose one, XivBackup follows the Windows app theme on each launch.
+- The theme button switches between dark and light mode and remembers your choice. Its tooltip shows the mode it will switch to. Until you choose one, XivBackup follows the Windows app theme on each launch.
+- The activity log starts collapsed. It opens when a backup starts; use **Show**/**Hide** in its header, and **Open Log** to open the saved log file.
 
 The ZIP includes `RESTORE.md` with restore instructions and `manifest/backup-report.txt` with the run summary. A warning means the backup was created with something to review. A failed or canceled run leaves no partial ZIP.
 
