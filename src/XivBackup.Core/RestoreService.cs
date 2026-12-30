@@ -21,6 +21,8 @@ public sealed class RestoreService
 
     sealed record PlannedFile(RestoreSourceFile Source, string TargetPath, PlannedAction Action);
 
+    sealed record AppliedFile(PlannedFile Plan, bool ExistedBefore);
+
     sealed record SnapshotFile(string Path, long Length, string Sha256);
 
     readonly IPreflightProbe probe;
@@ -79,8 +81,8 @@ public sealed class RestoreService
         var errors = new List<string>();
         var warnings = new List<string>();
         var stagedTemps = new List<string>();
+        var applied = new List<AppliedFile>();
         string? snapshotDir = null;
-        bool anyTargetChanged = false;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -131,9 +133,10 @@ public sealed class RestoreService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 BeforeApplyFile?.Invoke(item.TargetPath);
+                cancellationToken.ThrowIfCancellationRequested();
                 File.Move(tempPath, item.TargetPath, overwrite: true);
                 stagedTemps.Remove(tempPath);
-                anyTargetChanged = true;
+                applied.Add(new(item, item.Action == PlannedAction.Overwrite));
                 if (item.Action == PlannedAction.Add) added++;
                 else overwritten++;
             }
@@ -144,16 +147,77 @@ public sealed class RestoreService
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             CleanupTemps(stagedTemps);
-            if (!anyTargetChanged && snapshotDir is not null) { TryDeleteDirectory(snapshotDir); snapshotDir = null; }
-            return new(RestoreOutcome.Canceled, 0, 0, 0, anyTargetChanged ? snapshotDir : null, false, true, [], warnings.ToArray(), "Restore canceled.");
+            if (applied.Count > 0)
+            {
+                var rollbackErrors = Rollback(applied, snapshotDir!);
+                errors.AddRange(rollbackErrors);
+                string summary = rollbackErrors.Count == 0
+                    ? "Restore canceled; changes were rolled back."
+                    : $"Restore canceled; rollback was incomplete. Safety snapshot: {snapshotDir}";
+                return new(RestoreOutcome.Canceled, 0, 0, 0, snapshotDir, true, rollbackErrors.Count == 0,
+                    errors.ToArray(), warnings.ToArray(), summary);
+            }
+            if (snapshotDir is not null) { TryDeleteDirectory(snapshotDir); snapshotDir = null; }
+            return new(RestoreOutcome.Canceled, 0, 0, 0, null, false, true, [], warnings.ToArray(), "Restore canceled.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or
             NotSupportedException or InvalidOperationException or ArgumentException or System.Security.SecurityException or JsonException)
         {
             CleanupTemps(stagedTemps);
-            if (!anyTargetChanged && snapshotDir is not null) { TryDeleteDirectory(snapshotDir); snapshotDir = null; }
-            return Failed([ex.Message], "Restore failed: " + ex.Message, anyTargetChanged ? snapshotDir : null);
+            errors.Add(ex.Message);
+            if (applied.Count > 0)
+            {
+                var rollbackErrors = Rollback(applied, snapshotDir!);
+                errors.AddRange(rollbackErrors);
+                bool succeeded = rollbackErrors.Count == 0;
+                string summary = succeeded
+                    ? "Restore failed; changes were rolled back."
+                    : $"Restore failed; rollback was incomplete. Safety snapshot: {snapshotDir}";
+                return new(RestoreOutcome.Failed, 0, 0, 0, snapshotDir, true, succeeded, errors.ToArray(),
+                    warnings.ToArray(), summary);
+            }
+            if (snapshotDir is not null) { TryDeleteDirectory(snapshotDir); snapshotDir = null; }
+            return Failed(errors, "Restore failed: " + ex.Message);
         }
+    }
+
+    List<string> Rollback(List<AppliedFile> applied, string snapshotDir)
+    {
+        var rollbackErrors = new List<string>();
+        for (int i = applied.Count - 1; i >= 0; i--)
+        {
+            var item = applied[i];
+            string target = item.Plan.TargetPath;
+            try
+            {
+                BeforeRollbackFile?.Invoke(target);
+                if (item.ExistedBefore)
+                {
+                    string snapshotFile = Path.Combine(snapshotDir,
+                        Path.Combine(item.Plan.Source.TargetRelativePath.Split('/')));
+                    if (!File.Exists(snapshotFile))
+                        throw new IOException($"Snapshot file is missing: {snapshotFile}");
+                    string temp = Path.Combine(Path.GetDirectoryName(target) ?? snapshotDir,
+                        ".xivbackup-restore-" + Guid.NewGuid().ToString("N") + ".tmp");
+                    try
+                    {
+                        File.Copy(snapshotFile, temp, overwrite: false);
+                        File.Move(temp, target, overwrite: true);
+                    }
+                    finally { TryDeleteFile(temp); }
+                }
+                else if (File.Exists(target))
+                {
+                    File.Delete(target);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or
+                InvalidOperationException or ArgumentException)
+            {
+                rollbackErrors.Add($"Rollback failed for {target}: {ex.Message}");
+            }
+        }
+        return rollbackErrors;
     }
 
     const string RunningGameMessage = "Close FINAL FANTASY XIV and XIVLauncher before restoring.";
@@ -322,6 +386,12 @@ public sealed class RestoreService
     static void TryDeleteDirectory(string path)
     {
         try { if (Directory.Exists(path)) Directory.Delete(path, true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

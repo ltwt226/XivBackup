@@ -74,6 +74,17 @@ internal static class RestoreTests
         public void Report(RestoreProgress value) => messages.Add(value);
     }
 
+    sealed class CancelingProgress(Action<string> onMessage) : IProgress<RestoreProgress>
+    {
+        public void Report(RestoreProgress value) => onMessage(value.Message);
+    }
+
+    static int SnapshotFolderCount(string dataDir)
+    {
+        string root = Path.Combine(dataDir, "snapshots");
+        return Directory.Exists(root) ? Directory.GetDirectories(root).Length : 0;
+    }
+
     public static async Task RestoreOverwritesAddsOnlyAndPreservesExtraFiles()
     {
         using var temp = new TempDirectory();
@@ -440,6 +451,157 @@ internal static class RestoreTests
         Assert.True(Directory.Exists(result.SnapshotPath));
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(result.SnapshotPath!, "snapshot.json")));
         Assert.Equal(0, doc.RootElement.GetProperty("files").GetArrayLength());
+        AssertNoRestoreTemps(launcher);
+    }
+
+    public static async Task MidApplyFailureRollsBackOverwrittenAndNewFiles()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string newFile = Path.Combine(launcher, "pluginConfigs", "Penumbra", "new.json");
+        string aFile = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json"), "old-a");
+        string bFile = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "b.json"), "old-b");
+        string stray = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "stray.txt"), "stray");
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath,
+            ("penumbra/Penumbra/new.json", "new-file"),
+            ("penumbra/Penumbra/a.json", "new-a"),
+            ("penumbra/Penumbra/b.json", "new-b"));
+        var probe = new FakeProbe();
+        var service = new RestoreService(probe)
+        {
+            SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5),
+            BeforeApplyFile = path => { if (path == bFile) throw new IOException("simulated apply failure"); }
+        };
+        var result = await RestoreAsync(service, backupPath, launcher, dataDir, probe);
+        Assert.Equal(RestoreOutcome.Failed, result.Outcome);
+        Assert.True(result.RollbackAttempted);
+        Assert.True(result.RollbackSucceeded);
+        Assert.True(result.Errors.Any(e => e.Contains("simulated apply failure")));
+        Assert.True(result.SnapshotPath is not null && Directory.Exists(result.SnapshotPath));
+        Assert.True(!File.Exists(newFile));
+        Assert.Equal("old-a", ReadTempFile(aFile));
+        Assert.Equal("old-b", ReadTempFile(bFile));
+        Assert.Equal("stray", ReadTempFile(stray));
+        Assert.Equal("old-a", ReadTempFile(Path.Combine(result.SnapshotPath!, "pluginConfigs", "Penumbra", "a.json")));
+        AssertNoRestoreTemps(launcher);
+    }
+
+    public static async Task RollbackFailureIsReportedWithSnapshotPath()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string aFile = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json"), "old-a");
+        string bFile = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "b.json"), "old-b");
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath,
+            ("penumbra/Penumbra/a.json", "new-a"),
+            ("penumbra/Penumbra/b.json", "new-b"));
+        var probe = new FakeProbe();
+        var service = new RestoreService(probe)
+        {
+            SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5),
+            BeforeApplyFile = path => { if (path == bFile) throw new IOException("simulated apply failure"); },
+            BeforeRollbackFile = _ => throw new IOException("simulated rollback failure")
+        };
+        var result = await RestoreAsync(service, backupPath, launcher, dataDir, probe);
+        Assert.Equal(RestoreOutcome.Failed, result.Outcome);
+        Assert.True(result.RollbackAttempted);
+        Assert.True(!result.RollbackSucceeded);
+        Assert.True(result.Errors.Any(e => e.Contains("simulated apply failure")));
+        Assert.True(result.Errors.Any(e => e.Contains("simulated rollback failure")));
+        Assert.True(result.SnapshotPath is not null && Directory.Exists(result.SnapshotPath));
+        Assert.Equal("new-a", ReadTempFile(aFile));
+        Assert.Equal("old-b", ReadTempFile(bFile));
+        Assert.Equal("old-a", ReadTempFile(Path.Combine(result.SnapshotPath!, "pluginConfigs", "Penumbra", "a.json")));
+        AssertNoRestoreTemps(launcher);
+    }
+
+    public static async Task CancellationBeforeApplyRemovesSnapshotAndTemps()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string aFile = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json"), "old-a");
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath,
+            ("penumbra/Penumbra/new.json", "new-file"),
+            ("penumbra/Penumbra/a.json", "new-a"));
+        var probe = new FakeProbe();
+        var service = new RestoreService(probe) { SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5) };
+        using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+        using var cts = new CancellationTokenSource();
+        var progress = new CancelingProgress(message => { if (message.StartsWith("Staging", StringComparison.Ordinal)) cts.Cancel(); });
+        var result = await service.RestoreAsync(archive, backupPath, launcher, dataDir, progress, cts.Token);
+        Assert.Equal(RestoreOutcome.Canceled, result.Outcome);
+        Assert.True(!result.RollbackAttempted);
+        Assert.True(result.SnapshotPath is null);
+        Assert.Equal(0, SnapshotFolderCount(dataDir));
+        Assert.Equal("old-a", ReadTempFile(aFile));
+        Assert.True(!File.Exists(Path.Combine(launcher, "pluginConfigs", "Penumbra", "new.json")));
+        AssertNoRestoreTemps(launcher);
+    }
+
+    public static async Task CancellationDuringApplyRollsBack()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string newFile = Path.Combine(launcher, "pluginConfigs", "Penumbra", "new.json");
+        string aFile = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "a.json"), "old-a");
+        string bFile = WriteTempFile(Path.Combine(launcher, "pluginConfigs", "Penumbra", "b.json"), "old-b");
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath,
+            ("penumbra/Penumbra/new.json", "new-file"),
+            ("penumbra/Penumbra/a.json", "new-a"),
+            ("penumbra/Penumbra/b.json", "new-b"));
+        var probe = new FakeProbe();
+        using var cts = new CancellationTokenSource();
+        var service = new RestoreService(probe)
+        {
+            SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5),
+            BeforeApplyFile = path => { if (path == bFile) cts.Cancel(); }
+        };
+        using var archive = await BackupArchiveReader.OpenAsync(backupPath, null, default);
+        var result = await service.RestoreAsync(archive, backupPath, launcher, dataDir, null, cts.Token);
+        Assert.Equal(RestoreOutcome.Canceled, result.Outcome);
+        Assert.True(result.RollbackAttempted);
+        Assert.True(result.RollbackSucceeded);
+        Assert.True(result.SnapshotPath is not null && Directory.Exists(result.SnapshotPath));
+        Assert.True(result.Summary.Contains("canceled", StringComparison.OrdinalIgnoreCase));
+        Assert.True(result.Summary.Contains("rolled back", StringComparison.OrdinalIgnoreCase));
+        Assert.True(!File.Exists(newFile));
+        Assert.Equal("old-a", ReadTempFile(aFile));
+        Assert.Equal("old-b", ReadTempFile(bFile));
+        AssertNoRestoreTemps(launcher);
+    }
+
+    public static async Task ApplyFailureOnFirstFileRemovesSnapshot()
+    {
+        using var temp = new TempDirectory();
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(dataDir);
+        string backupPath = Path.Combine(temp.Path, "backup.zip");
+        await WriteBackupAsync(backupPath, ("penumbra/Penumbra/new.json", "new-file"));
+        var probe = new FakeProbe();
+        var service = new RestoreService(probe)
+        {
+            SnapshotTimestampOverride = new DateTime(2026, 12, 30, 15, 4, 5),
+            BeforeApplyFile = _ => throw new IOException("first apply failure")
+        };
+        var result = await RestoreAsync(service, backupPath, launcher, dataDir, probe);
+        Assert.Equal(RestoreOutcome.Failed, result.Outcome);
+        Assert.True(!result.RollbackAttempted);
+        Assert.True(result.SnapshotPath is null);
+        Assert.Equal(0, SnapshotFolderCount(dataDir));
+        Assert.True(!File.Exists(Path.Combine(launcher, "pluginConfigs", "Penumbra", "new.json")));
         AssertNoRestoreTemps(launcher);
     }
 
