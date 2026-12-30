@@ -646,6 +646,144 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    static void CreateHistoryBackup(string path, string generated)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        var entry = zip.CreateEntry("manifest/backup-report.txt");
+        using var stream = entry.Open();
+        stream.Write(Encoding.UTF8.GetBytes(
+            $"XivBackup Report\nGenerated: {generated}\nWarnings (0):\nErrors (0):\n"));
+    }
+
+    static bool PumpUntil(Func<bool> condition, int timeoutMs = 5000)
+    {
+        long deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition() && Environment.TickCount64 < deadline)
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+        return condition();
+    }
+
+    public static Task HistoryListHoverHitTesting()
+    {
+        using var list = new BackupHistoryList { Size = new Size(600, 200) };
+        list.ApplyPalette(ThemePalette.For("Light"));
+        var rows = new[]
+        {
+            new BackupHistoryListRow(HistoryEntry(), null),
+            new BackupHistoryListRow(HistoryEntry("FFXIV-Backup-2026-12-29_091000.zip"), null)
+        };
+        list.SetRows(rows, "empty");
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        int header = (int)typeof(BackupHistoryList).GetProperty("HeaderHeight", flags)!.GetValue(list)!;
+        int rowHeight = (int)typeof(BackupHistoryList).GetProperty("RowHeight", flags)!.GetValue(list)!;
+        var rowIndexAt = typeof(BackupHistoryList).GetMethod("RowIndexAt", flags)!;
+        Assert.Equal(-1, (int)rowIndexAt.Invoke(list, [new Point(10, 1)])!);
+        Assert.Equal(0, (int)rowIndexAt.Invoke(list, [new Point(10, header + 1)])!);
+        Assert.Equal(1, (int)rowIndexAt.Invoke(list, [new Point(10, header + rowHeight + 1)])!);
+        Assert.Equal(-1, (int)rowIndexAt.Invoke(list, [new Point(10, header + rowHeight * 5)])!);
+        var onMouseMove = typeof(BackupHistoryList).GetMethod("OnMouseMove", flags)!;
+        onMouseMove.Invoke(list, [new MouseEventArgs(MouseButtons.None, 0, 10, header + rowHeight + 1, 0)]);
+        Assert.Equal(1, (int)typeof(BackupHistoryList).GetProperty("HoveredIndex", flags)!.GetValue(list)!);
+        return Task.CompletedTask;
+    }
+
+    public static Task CancelVerificationRestoresPreviousStatus()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        using var form = new MainForm(config, new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var status = (Label)typeof(MainForm).GetField("status", flags)!.GetValue(form)!;
+        typeof(MainForm).GetField("verifyingBackup", flags)!.SetValue(form, true);
+        typeof(MainForm).GetField("statusBeforeVerifyKind", flags)!.SetValue(form, "Success");
+        typeof(MainForm).GetField("statusBeforeVerifyText", flags)!
+            .SetValue(form, "Backup verified: 2 entries match SHA-256.");
+        typeof(MainForm).GetMethod("SetStatus", flags)!.Invoke(form, ["Running", "Verifying x.zip..."]);
+        form.ShowActivityLog();
+        Assert.Equal("Backup verified: 2 entries match SHA-256.", status.Text);
+        Assert.Equal("Success", (string)typeof(MainForm).GetField("statusKind", flags)!.GetValue(form)!);
+        Assert.Equal(false, (bool)typeof(MainForm).GetField("verifyingBackup", flags)!.GetValue(form)!);
+        return Task.CompletedTask;
+    }
+
+    public static Task HistoryScanEnablesActionsAfterCompletion()
+    {
+        using var temp = new TempDirectory();
+        string outDir = Path.Combine(temp.Path, "out");
+        Directory.CreateDirectory(outDir);
+        CreateHistoryBackup(Path.Combine(outDir, "FFXIV-Backup-2026-12-29_091000.zip"), "2026-12-29 09:10:00");
+        CreateHistoryBackup(Path.Combine(outDir, "FFXIV-Backup-2026-12-28_091000.zip"), "2026-12-28 09:10:00");
+        var config = BackupConfig.Defaults(temp.Path);
+        config.OutputDir = outDir;
+        config.KeepLastBackups = 1;
+        using var form = new MainForm(config, new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        try
+        {
+            _ = form.Handle;
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
+            form.ShowRecentBackups();
+            var list = Field<BackupHistoryList>("backupList");
+            var verify = Field<ThemeButton>("verifyBackup");
+            var open = Field<ThemeButton>("openReport");
+            var reveal = Field<ThemeButton>("revealBackup");
+            var delete = Field<ThemeButton>("deleteBackup");
+            var cleanup = Field<ThemeButton>("cleanUpBackups");
+            Assert.True(PumpUntil(() => list.SelectedRow is not null && verify.Enabled));
+            Assert.True(open.Enabled && reveal.Enabled && delete.Enabled);
+            Assert.True(cleanup.Enabled);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+        return Task.CompletedTask;
+    }
+
+    public static Task HistoryRefreshAfterOutputChangeUsesNewFolder()
+    {
+        using var temp = new TempDirectory();
+        string dirA = Path.Combine(temp.Path, "a"), dirB = Path.Combine(temp.Path, "b");
+        Directory.CreateDirectory(dirA);
+        Directory.CreateDirectory(dirB);
+        CreateHistoryBackup(Path.Combine(dirA, "FFXIV-Backup-2026-12-29_091000.zip"), "2026-12-29 09:10:00");
+        CreateHistoryBackup(Path.Combine(dirB, "FFXIV-Backup-2026-12-28_203100.zip"), "2026-12-28 20:31:00");
+        var config = BackupConfig.Defaults(temp.Path);
+        config.OutputDir = dirA;
+        using var form = new MainForm(config, new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        try
+        {
+            _ = form.Handle;
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
+            form.ShowRecentBackups();
+            var list = Field<BackupHistoryList>("backupList");
+            var output = Field<TextBox>("output");
+            var verify = Field<ThemeButton>("verifyBackup");
+            Assert.True(PumpUntil(() => list.SelectedRow?.Entry.FileName == "FFXIV-Backup-2026-12-29_091000.zip"));
+            output.Text = dirB;
+            var refresh = typeof(MainForm).GetMethod("RefreshHistoryAfterOutputChange", flags)!;
+            refresh.Invoke(form, null);
+            Assert.True(PumpUntil(() => list.SelectedRow?.Entry.FileName == "FFXIV-Backup-2026-12-28_203100.zip"));
+            Assert.True(verify.Enabled);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+        return Task.CompletedTask;
+    }
+
     public static Task ExtractReportToTempWritesReportText()
     {
         using var temp = new TempDirectory();

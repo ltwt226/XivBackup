@@ -10,10 +10,12 @@ internal sealed record BackupHistoryListRow(BackupHistoryEntry Entry, BackupVeri
 internal sealed class BackupHistoryList : Control
 {
     readonly List<BackupHistoryListRow> rows = [];
+    readonly ToolTip rowTips = new();
     ThemePalette? palette;
     string emptyText = "";
     int selectedIndex = -1;
     int topIndex;
+    int hoveredIndex = -1;
     bool draggingThumb;
     int dragOffset;
 
@@ -40,6 +42,7 @@ internal sealed class BackupHistoryList : Control
         rows.AddRange(items);
         emptyText = emptyTextValue;
         topIndex = 0;
+        hoveredIndex = -1;
         selectedIndex = rows.Count > 0 ? 0 : -1;
         UpdateAccessibleDescription();
         if (selectedIndex != previous) SelectionChanged?.Invoke(this, EventArgs.Empty);
@@ -119,11 +122,21 @@ internal sealed class BackupHistoryList : Control
         AccessibleDescription = SelectedRow is { } row ? AccessibleSummary(row) : emptyText;
 
     int Scale(int value) => UiDrawing.Scale(this, value);
-    int HeaderHeight => Math.Max(Scale(20), Font.Height + Scale(4));
-    int RowHeight => Math.Max(Scale(26), Font.Height + Scale(8));
+    internal int HeaderHeight => Math.Max(Scale(20), Font.Height + Scale(4));
+    internal int RowHeight => Math.Max(Scale(26), Font.Height + Scale(8));
+    internal int HoveredIndex => hoveredIndex;
     int ScrollbarWidth => Scale(10);
     bool Overflow => rows.Count > VisibleRowCount;
     int VisibleRowCount => Math.Max(1, (ClientSize.Height - HeaderHeight) / Math.Max(1, RowHeight));
+
+    internal int RowIndexAt(Point point)
+    {
+        if (rows.Count == 0 || point.Y < HeaderHeight) return -1;
+        int display = (point.Y - HeaderHeight) / Math.Max(1, RowHeight);
+        if (display < 0 || display >= VisibleRowCount) return -1;
+        int index = topIndex + display;
+        return index < rows.Count ? index : -1;
+    }
 
     void EnsureSelectedVisible()
     {
@@ -183,7 +196,7 @@ internal sealed class BackupHistoryList : Control
             int index = topIndex + display;
             var row = rows[index];
             int y = header + display * rowHeight;
-            if (index == selectedIndex)
+            if (index == selectedIndex || index == hoveredIndex)
             {
                 using var selectedBrush = new SolidBrush(p["Hover"]);
                 g.FillRectangle(selectedBrush, 0, y, ClientSize.Width, rowHeight);
@@ -324,22 +337,55 @@ internal sealed class BackupHistoryList : Control
                 return;
             }
         }
-        int row = rows.Count == 0 || e.Y < HeaderHeight ? -1 : topIndex + (e.Y - HeaderHeight) / Math.Max(1, RowHeight);
-        if (row >= 0 && row < rows.Count) SelectedIndex = row;
+        int row = RowIndexAt(e.Location);
+        if (row >= 0) SelectedIndex = row;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!draggingThumb || !Overflow) return;
-        int visible = VisibleRowCount;
-        var thumb = ScrollbarThumb(visible);
-        if (thumb.IsEmpty) return;
-        int travel = Math.Max(1, ClientSize.Height - thumb.Height);
-        int position = Math.Clamp(e.Y - dragOffset, 0, travel);
-        int maxTop = Math.Max(0, rows.Count - visible);
-        topIndex = (int)Math.Round(maxTop * (double)position / travel);
+        if (draggingThumb)
+        {
+            if (!Overflow) return;
+            int visible = VisibleRowCount;
+            var thumb = ScrollbarThumb(visible);
+            if (thumb.IsEmpty) return;
+            int travel = Math.Max(1, ClientSize.Height - thumb.Height);
+            int position = Math.Clamp(e.Y - dragOffset, 0, travel);
+            int maxTop = Math.Max(0, rows.Count - visible);
+            topIndex = (int)Math.Round(maxTop * (double)position / travel);
+            Invalidate();
+            return;
+        }
+        int row = RowIndexAt(e.Location);
+        if (row == hoveredIndex) return;
+        hoveredIndex = row;
+        if (IsHandleCreated)
+        {
+            if (row >= 0 && row < rows.Count)
+            {
+                string summary = AccessibleSummary(rows[row]);
+                rowTips.SetToolTip(this, summary);
+                rowTips.Show(summary, this, e.X + Scale(14), e.Y + Scale(18), 8000);
+            }
+            else rowTips.Hide(this);
+        }
         Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (hoveredIndex == -1) return;
+        hoveredIndex = -1;
+        if (IsHandleCreated) rowTips.Hide(this);
+        Invalidate();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) rowTips.Dispose();
+        base.Dispose(disposing);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)

@@ -94,10 +94,17 @@ internal static class BackupVerifierTests
         Assert.Equal(BackupVerificationOutcome.Failed, malformed.Outcome);
         Assert.True(malformed.Problems.Any(p => p.Contains("Invalid checksum manifest", StringComparison.Ordinal)));
 
+        string hashA = new('a', 64);
+        string duplicateJson = $"{{\"schemaVersion\":1,\"algorithm\":\"SHA-256\",\"entries\":[" +
+            $"{{\"name\":\"x\",\"length\":1,\"sha256\":\"{hashA}\"}}," +
+            $"{{\"name\":\"x\",\"length\":2,\"sha256\":\"{new string('b', 64)}\"}}]}}";
+        string badHashJson = """{"schemaVersion":1,"algorithm":"SHA-256","entries":[{"name":"x","length":1,"sha256":"abc"}]}""";
         foreach (var json in new[]
         {
             """{"schemaVersion":1,"algorithm":"MD5","entries":[]}""",
-            """{"schemaVersion":2,"algorithm":"SHA-256","entries":[]}"""
+            """{"schemaVersion":2,"algorithm":"SHA-256","entries":[]}""",
+            duplicateJson,
+            badHashJson
         })
         {
             var path = Path.Combine(temp.Path, "unsupported-" + Guid.NewGuid().ToString("N") + ".zip");

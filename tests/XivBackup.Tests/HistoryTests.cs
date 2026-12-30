@@ -265,4 +265,30 @@ internal static class HistoryTests
         Assert.Equal(2, result.ExitCode);
         Assert.True(File.Exists(old));
     }
+
+    public static async Task BackupServicePruneFailureLeavesBackupAndWarns()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ModsDir = Path.Combine(temp.Path, "mods");
+        config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+        config.JustBackupDir = Path.Combine(temp.Path, "jb");
+        config.IncludeMods = false;
+        config.IncludePenumbra = false;
+        config.IncludeJustBackup = false;
+        config.KeepLastBackups = 1;
+        CreateSyntheticInputs(config);
+        Directory.CreateDirectory(config.OutputDir);
+        var locked = Touch(config.OutputDir, "FFXIV-Backup-2026-01-01_000000.zip");
+        using (var stream = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var result = await RunSynthetic(config);
+            Assert.Equal("Warnings", result.Status);
+            Assert.Equal(1, result.ExitCode);
+            Assert.True(result.ZipPath is not null && File.Exists(result.ZipPath));
+            Assert.True(File.Exists(locked));
+            Assert.True(result.LogPath is not null &&
+                File.ReadAllText(result.LogPath).Contains("Retention: could not remove", StringComparison.Ordinal));
+        }
+    }
 }

@@ -73,6 +73,7 @@ internal static class Program
             ("Retention prune reports delete failures", HistoryTests.RetentionPruneReportsDeleteFailure),
             ("Backup service prunes after success and logs", HistoryTests.BackupServicePrunesAfterSuccessAndLogs),
             ("Backup service does not prune on failure", HistoryTests.BackupServiceDoesNotPruneOnFailure),
+            ("Backup service prune failure leaves backup and warns", HistoryTests.BackupServicePruneFailureLeavesBackupAndWarns),
             ("Archive matches the reference fixture", ArchiveFixtureTests.MatchesReferenceArchive),
             ("Report reflects written archive and collision filename", BackupTests.ReportUsesWrittenArchiveAndFilename),
             ("Midstream cancellation removes partial output", BackupTests.MidstreamCancellation),
@@ -111,6 +112,10 @@ internal static class Program
             ("History mode switches header controls and layout", AppPresentationTests.HistoryModeSwitchesHeaderControlsAndLayout),
             ("Retention preference saves only KeepLastBackups", AppPresentationTests.RetentionPreferenceSavesOnlyKeepLastBackups),
             ("Extract report to temp writes report text", AppPresentationTests.ExtractReportToTempWritesReportText),
+            ("History list hover hit testing", AppPresentationTests.HistoryListHoverHitTesting),
+            ("Cancel verification restores previous status", AppPresentationTests.CancelVerificationRestoresPreviousStatus),
+            ("History scan enables actions after completion", AppPresentationTests.HistoryScanEnablesActionsAfterCompletion),
+            ("History refresh after output change uses new folder", AppPresentationTests.HistoryRefreshAfterOutputChangeUsesNewFolder),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

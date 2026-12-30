@@ -26,6 +26,7 @@ internal sealed partial class MainForm
     IReadOnlyList<BackupHistoryEntry> historyEntries = [];
     string historyHintText = "";
     bool recentBackupsMode, verifyingBackup, historyBusy;
+    string? statusBeforeVerifyKind, statusBeforeVerifyText;
 
     internal bool RecentBackupsMode => recentBackupsMode;
     internal int KeepLastBackups => config.KeepLastBackups;
@@ -125,18 +126,30 @@ internal sealed partial class MainForm
             CommitRetentionInput();
         };
         keepLastBackups.Leave += (_, _) => CommitRetentionInput();
-        output.Leave += (_, _) =>
-        {
-            if (recentBackupsMode && IsHandleCreated && !closing && !IsDisposed)
-                _ = RefreshHistoryAsync();
-        };
+        output.Leave += (_, _) => RefreshHistoryAfterOutputChange();
         UpdateLowerPanelPresentation();
+    }
+
+    internal void RefreshHistoryAfterOutputChange()
+    {
+        if (!recentBackupsMode || !IsHandleCreated || closing || IsDisposed || Disposing) return;
+        _ = RefreshHistoryAsync();
+    }
+
+    void ResetVerificationStatusIfNeeded()
+    {
+        if (!verifyingBackup) return;
+        verifyingBackup = false;
+        if (statusBeforeVerifyKind is not null && statusBeforeVerifyText is not null &&
+            !IsDisposed && !Disposing)
+            SetStatus(statusBeforeVerifyKind, statusBeforeVerifyText);
+        statusBeforeVerifyKind = statusBeforeVerifyText = null;
     }
 
     internal void ShowRecentBackups()
     {
         historySlot.Cancel();
-        verifyingBackup = false;
+        ResetVerificationStatusIfNeeded();
         historyBusy = false;
         recentBackupsMode = true;
         SetActivityExpanded(true);
@@ -147,7 +160,7 @@ internal sealed partial class MainForm
     internal void ShowActivityLog()
     {
         historySlot.Cancel();
-        verifyingBackup = false;
+        ResetVerificationStatusIfNeeded();
         historyBusy = false;
         recentBackupsMode = false;
         UpdateLowerPanelPresentation();
@@ -222,7 +235,7 @@ internal sealed partial class MainForm
     async Task RefreshHistoryAsync()
     {
         if (IsDisposed || Disposing || !IsHandleCreated) return;
-        verifyingBackup = false;
+        ResetVerificationStatusIfNeeded();
         historyBusy = false;
         var (epoch, source) = historySlot.Begin();
         var token = source.Token;
@@ -260,8 +273,10 @@ internal sealed partial class MainForm
         }
         finally
         {
+            bool current = historySlot.IsCurrent(epoch);
             source.Dispose();
             historySlot.Complete(epoch);
+            if (current && !IsDisposed && !Disposing) UpdateHistoryActions();
         }
     }
 
@@ -333,6 +348,8 @@ internal sealed partial class MainForm
             if (info.Exists) fingerprint = (info.Length, info.LastWriteTimeUtc.Ticks);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        statusBeforeVerifyKind = statusKind;
+        statusBeforeVerifyText = status.Text;
         verifyingBackup = true;
         historyBusy = false;
         var (epoch, source) = historySlot.Begin();
@@ -348,10 +365,15 @@ internal sealed partial class MainForm
             if (result.Outcome == BackupVerificationOutcome.Failed)
             {
                 SetStatus("Failed", result.Summary);
+                statusBeforeVerifyKind = statusBeforeVerifyText = null;
                 MessageBox.Show(this, string.Join(Environment.NewLine, result.Problems), "Backup verification failed",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            else SetStatus("Success", result.Summary);
+            else
+            {
+                SetStatus("Success", result.Summary);
+                statusBeforeVerifyKind = statusBeforeVerifyText = null;
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -359,6 +381,7 @@ internal sealed partial class MainForm
             if (!token.IsCancellationRequested && historySlot.IsCurrent(epoch) && !IsDisposed && !Disposing)
             {
                 SetStatus("Failed", ex.Message);
+                statusBeforeVerifyKind = statusBeforeVerifyText = null;
                 MessageBox.Show(this, ex.Message, "Backup verification failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -370,6 +393,7 @@ internal sealed partial class MainForm
             if (current)
             {
                 verifyingBackup = false;
+                statusBeforeVerifyKind = statusBeforeVerifyText = null;
                 UpdateHistoryActions();
             }
         }
@@ -474,7 +498,7 @@ internal sealed partial class MainForm
         int keep = config.KeepLastBackups;
         string folder = output.Text.Trim();
         if (keep <= 0 || string.IsNullOrWhiteSpace(folder)) return;
-        verifyingBackup = false;
+        ResetVerificationStatusIfNeeded();
         historyBusy = true;
         var (epoch, source) = historySlot.Begin();
         var token = source.Token;

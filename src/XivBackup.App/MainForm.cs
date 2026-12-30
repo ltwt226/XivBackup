@@ -196,7 +196,12 @@ internal sealed partial class MainForm : Form
         destination.Controls.Add(outputFrame, 1, 0);
         var outputBrowse = new ThemeButton { Text = "Browse", Icon = ButtonIcon.Folder, AccessibleName = "Browse Output folder", Dock = DockStyle.Fill, Margin = new(8, 4, 0, 4), TabIndex = 1 };
         BindFont(outputBrowse, UiFontRole.BodyStrong);
-        outputBrowse.Click += (_, _) => BrowseFor(output, file: false);
+        outputBrowse.Click += (_, _) =>
+        {
+            string before = output.Text;
+            BrowseFor(output, file: false);
+            if (output.Text != before) RefreshHistoryAfterOutputChange();
+        };
         destination.Controls.Add(outputBrowse, 2, 0);
         BindFont(openOutput, UiFontRole.BodyStrong);
         openOutput.AccessibleName = "Open Output"; openOutput.Margin = new(8, 4, 0, 4); openOutput.TabIndex = 2;
@@ -535,7 +540,7 @@ internal sealed partial class MainForm : Form
         try { ConfigStore.Save(dataDir, snapshot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { MessageBox.Show(this, ex.Message, "Cannot save settings", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         historySlot.Cancel();
-        verifyingBackup = false;
+        ResetVerificationStatusIfNeeded();
         historyBusy = false;
         if (recentBackupsMode) ShowActivityLog();
         SetActivityExpanded(true);
