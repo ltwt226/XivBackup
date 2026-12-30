@@ -823,6 +823,131 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task MainFormEncryptionOptionReadsAndSavesPreference()
+    {
+        foreach (bool enabled in new[] { false, true })
+        {
+            using var temp = new TempDirectory();
+            var config = BackupConfig.Defaults(temp.Path);
+            config.EncryptBackups = enabled;
+            using var form = new MainForm(config, new BackupService(), temp.Path,
+                null, new Version(1, 0, 0, 0), _ => true, () => false);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var box = (OptionCheckBox)typeof(MainForm).GetField("encryptBackup", flags)!.GetValue(form)!;
+            Assert.Equal("Encrypt backup", box.Text);
+            Assert.True(box.Detail.Contains("AES-256-GCM"));
+            Assert.Equal(enabled, box.Checked);
+            box.Checked = !enabled;
+            var read = (BackupConfig)typeof(MainForm).GetMethod("ReadConfig", flags)!.Invoke(form, null)!;
+            Assert.Equal(!enabled, read.EncryptBackups);
+        }
+        return Task.CompletedTask;
+    }
+
+    public static Task PasswordDialogValidatesAndMasks()
+    {
+        foreach (string theme in new[] { "Light", "Dark" })
+        {
+            var palette = ThemePalette.For(theme);
+            using var fonts = new UiFonts();
+            using var dialog = new BackupPasswordDialog(palette, fonts, 1.5, PasswordDialogMode.Create,
+                "Encrypt backup", "Enter a password.", "Create Backup");
+            Assert.Equal(AutoScaleMode.Dpi, dialog.AutoScaleMode);
+            Assert.True(Math.Abs(dialog.ZoomFactor - 1.5) < 0.0001);
+            Assert.True(dialog.PasswordBox.UseSystemPasswordChar && dialog.ConfirmBox!.UseSystemPasswordChar);
+            Assert.Equal("Backup password", dialog.PasswordBox.AccessibleName);
+            Assert.Equal("Confirm backup password", dialog.ConfirmBox!.AccessibleName);
+            Assert.Equal(palette["Background"].ToArgb(), dialog.BackColor.ToArgb());
+            Assert.Equal(palette["FailedText"].ToArgb(), dialog.ErrorLabel.ForeColor.ToArgb());
+            Assert.True(dialog.AcceptButton == dialog.PrimaryButton);
+            Assert.True(dialog.CancelButton == dialog.CancelButtonControl);
+
+            dialog.PasswordBox.Text = "";
+            dialog.ConfirmBox.Text = "";
+            Assert.True(!dialog.ValidateAndCapture());
+            Assert.Equal("Enter a password.", dialog.ErrorLabel.Text);
+            Assert.True(dialog.ResultPassword is null);
+            dialog.PasswordBox.Text = "short";
+            dialog.ConfirmBox.Text = "short";
+            Assert.True(!dialog.ValidateAndCapture());
+            Assert.Equal("Use at least 8 characters.", dialog.ErrorLabel.Text);
+            dialog.PasswordBox.Text = "password1";
+            dialog.ConfirmBox.Text = "password2";
+            Assert.True(!dialog.ValidateAndCapture());
+            Assert.Equal("Passwords do not match.", dialog.ErrorLabel.Text);
+            dialog.PasswordBox.Text = "password1";
+            dialog.ConfirmBox.Text = "password1";
+            Assert.True(dialog.ValidateAndCapture());
+            Assert.Equal("", dialog.ErrorLabel.Text);
+            Assert.Equal("password1", dialog.ResultPassword);
+        }
+
+        var light = ThemePalette.For("Light");
+        using var promptFonts = new UiFonts();
+        using var prompt = new BackupPasswordDialog(light, promptFonts, 1.0, PasswordDialogMode.Prompt,
+            "Verify encrypted backup", "Enter the password.", "Verify",
+            "Incorrect password, or the encrypted header is damaged.");
+        Assert.True(prompt.ConfirmBox is null);
+        Assert.Equal("Incorrect password, or the encrypted header is damaged.", prompt.ErrorLabel.Text);
+        Assert.True(prompt.PasswordBox.UseSystemPasswordChar);
+        prompt.PasswordBox.Text = "";
+        Assert.True(!prompt.ValidateAndCapture());
+        Assert.Equal("Enter the password.", prompt.ErrorLabel.Text);
+        prompt.PasswordBox.Text = "x";
+        Assert.True(prompt.ValidateAndCapture());
+        Assert.Equal("x", prompt.ResultPassword);
+        return Task.CompletedTask;
+    }
+
+    public static Task HistoryDecryptEnablementFollowsSelection()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var list = (BackupHistoryList)typeof(MainForm).GetField("backupList", flags)!.GetValue(form)!;
+        var decrypt = (ThemeButton)typeof(MainForm).GetField("decryptBackup", flags)!.GetValue(form)!;
+        var update = typeof(MainForm).GetMethod("UpdateHistoryActions", flags)!;
+        Assert.Equal("Decrypt", decrypt.Text);
+        Assert.Equal("Decrypt selected backup", decrypt.AccessibleName);
+        Assert.True(!decrypt.Enabled);
+        var encrypted = new BackupHistoryEntry(@"C:\backups\FFXIV-Backup-2026-12-30_140200.zip",
+            "FFXIV-Backup-2026-12-30_140200.zip", new DateTime(2026, 12, 30, 14, 2, 0), 512,
+            BackupReportStatus.Encrypted, 0, 0, BackupChecksumState.Encrypted, "Password required", true);
+        list.SetRows([new BackupHistoryListRow(encrypted, null)], "empty");
+        update.Invoke(form, null);
+        Assert.True(decrypt.Enabled);
+        var plain = new BackupHistoryEntry(@"C:\backups\FFXIV-Backup-2026-12-29_140200.zip",
+            "FFXIV-Backup-2026-12-29_140200.zip", new DateTime(2026, 12, 29, 14, 2, 0), 512,
+            BackupReportStatus.Ok, 0, 0, BackupChecksumState.Sha256, "");
+        list.SetRows([new BackupHistoryListRow(plain, null)], "empty");
+        update.Invoke(form, null);
+        Assert.True(!decrypt.Enabled);
+        return Task.CompletedTask;
+    }
+
+    public static async Task EncryptedReportExtractionUsesPassword()
+    {
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            using var temp = new TempDirectory();
+            string path = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-29_091000.zip");
+            const string password = "correct horse";
+            await new VerifiedZipWriter { EncryptionIterationsOverride = 1000 }.WriteAsync(path,
+                [new("RESTORE.md", Content: Encoding.UTF8.GetBytes("restore"), Required: true)],
+                _ => "Encrypted report body", default, new BackupEncryption(password));
+            string report = await MainForm.ExtractReportToTempAsync(path, password, default);
+            Assert.Equal("Encrypted report body", File.ReadAllText(report));
+            await Assert.ThrowsAsync<BackupPasswordException>(() =>
+                MainForm.ExtractReportToTempAsync(path, "wrong password", default));
+            await Assert.ThrowsAsync<BackupPasswordRequiredException>(() =>
+                MainForm.ExtractReportToTempAsync(path, null, default));
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+    }
+
     public static Task HistoryScanEnablesActionsAfterCompletion()
     {
         using var temp = new TempDirectory();

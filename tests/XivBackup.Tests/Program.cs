@@ -137,6 +137,10 @@ internal static class Program
             ("Cancel verification restores previous status", AppPresentationTests.CancelVerificationRestoresPreviousStatus),
             ("History scan enables actions after completion", AppPresentationTests.HistoryScanEnablesActionsAfterCompletion),
             ("History refresh after output change uses new folder", AppPresentationTests.HistoryRefreshAfterOutputChangeUsesNewFolder),
+            ("Main form encryption option reads and writes preference", AppPresentationTests.MainFormEncryptionOptionReadsAndSavesPreference),
+            ("Password dialog validates, masks and themes inputs", AppPresentationTests.PasswordDialogValidatesAndMasks),
+            ("History decrypt action follows encrypted selection", AppPresentationTests.HistoryDecryptEnablementFollowsSelection),
+            ("Encrypted report extraction uses password", AppPresentationTests.EncryptedReportExtractionUsesPassword),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

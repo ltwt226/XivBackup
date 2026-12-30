@@ -17,6 +17,7 @@ internal sealed partial class MainForm
     readonly BackupHistoryList backupList = new() { Dock = DockStyle.Fill, Margin = Padding.Empty, AccessibleName = "Recent backups" };
     readonly ThemeButton verifyBackup = new() { Text = "Verify", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
     readonly ThemeButton openReport = new() { Text = "Open report", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
+    readonly ThemeButton decryptBackup = new() { Text = "Decrypt", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
     readonly ThemeButton revealBackup = new() { Text = "Reveal", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
     readonly ThemeButton deleteBackup = new() { Text = "Delete", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
     readonly ThemeButton cleanUpBackups = new() { Text = "Clean up now", Dock = DockStyle.Fill, Margin = new(4, 2, 0, 2) };
@@ -48,12 +49,13 @@ internal sealed partial class MainForm
         historyLayout.RowStyles.Add(new(SizeType.Absolute, 32));
         historyLayout.RowStyles.Add(new(SizeType.Percent, 100));
 
-        var toolbar = Grid(9, 1);
+        var toolbar = Grid(10, 1);
         toolbar.Tag = "surface";
         toolbar.Dock = DockStyle.Fill;
         toolbar.Margin = Padding.Empty;
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 66));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 98));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 78));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 62));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 62));
         toolbar.ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -66,34 +68,38 @@ internal sealed partial class MainForm
 
         BindFont(verifyBackup, UiFontRole.BodyStrong);
         BindFont(openReport, UiFontRole.BodyStrong);
+        BindFont(decryptBackup, UiFontRole.BodyStrong);
         BindFont(revealBackup, UiFontRole.BodyStrong);
         BindFont(deleteBackup, UiFontRole.BodyStrong);
         BindFont(cleanUpBackups, UiFontRole.BodyStrong);
         verifyBackup.AccessibleName = "Verify selected backup";
         openReport.AccessibleName = "Open report for selected backup";
+        decryptBackup.AccessibleName = "Decrypt selected backup";
         revealBackup.AccessibleName = "Reveal selected backup";
         deleteBackup.AccessibleName = "Delete selected backup";
         cleanUpBackups.AccessibleName = "Clean up old backups";
         tips.SetToolTip(verifyBackup, "Check the selected backup against its checksum manifest");
         tips.SetToolTip(openReport, "Open the selected backup's report");
+        tips.SetToolTip(decryptBackup, "Save an unencrypted copy of the selected encrypted backup");
         tips.SetToolTip(revealBackup, "Show the selected backup in Explorer");
         tips.SetToolTip(deleteBackup, "Delete the selected backup");
         tips.SetToolTip(cleanUpBackups, "Delete backups older than the Keep last count");
         toolbar.Controls.Add(verifyBackup, 0, 0);
         toolbar.Controls.Add(openReport, 1, 0);
-        toolbar.Controls.Add(revealBackup, 2, 0);
-        toolbar.Controls.Add(deleteBackup, 3, 0);
+        toolbar.Controls.Add(decryptBackup, 2, 0);
+        toolbar.Controls.Add(revealBackup, 3, 0);
+        toolbar.Controls.Add(deleteBackup, 4, 0);
 
         var keepLabel = new Label { Text = "Keep last", Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new(8, 0, 2, 0) };
         BindFont(keepLabel, UiFontRole.Caption);
-        toolbar.Controls.Add(keepLabel, 5, 0);
+        toolbar.Controls.Add(keepLabel, 6, 0);
         var keepFrame = FieldFrame(keepLastBackups, "Keep last backups, 0 keeps all");
         keepFrame.Margin = new(0, 2, 4, 2);
-        toolbar.Controls.Add(keepFrame, 6, 0);
+        toolbar.Controls.Add(keepFrame, 7, 0);
         var backupsLabel = new Label { Text = "backups (0 = all)", Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new(0, 0, 2, 0) };
         BindFont(backupsLabel, UiFontRole.Caption);
-        toolbar.Controls.Add(backupsLabel, 7, 0);
-        toolbar.Controls.Add(cleanUpBackups, 8, 0);
+        toolbar.Controls.Add(backupsLabel, 8, 0);
+        toolbar.Controls.Add(cleanUpBackups, 9, 0);
         tips.SetToolTip(keepLastBackups, "Keep this many newest backups (0 keeps all). Older backups are removed after a successful backup.");
 
         BindFont(backupList, UiFontRole.Body);
@@ -106,6 +112,7 @@ internal sealed partial class MainForm
 
         verifyBackup.Click += async (_, _) => await VerifySelectedBackupAsync();
         openReport.Click += async (_, _) => await OpenSelectedReportAsync();
+        decryptBackup.Click += async (_, _) => await DecryptSelectedBackupAsync();
         revealBackup.Click += (_, _) => RevealSelectedBackup();
         deleteBackup.Click += (_, _) => DeleteSelectedBackup();
         cleanUpBackups.Click += async (_, _) => await CleanUpNowAsync();
@@ -313,6 +320,7 @@ internal sealed partial class MainForm
         bool scanning = opActive && !verifyingBackup && !historyBusy;
         bool canModify = selected && !opActive && !backupActive;
         verifyBackup.Enabled = canModify;
+        decryptBackup.Enabled = canModify && backupList.SelectedRow?.Entry.Encrypted == true;
         deleteBackup.Enabled = canModify;
         openReport.Enabled = selected && !historyBusy && !scanning;
         revealBackup.Enabled = selected && !historyBusy && !scanning;
@@ -341,62 +349,104 @@ internal sealed partial class MainForm
         if (backupList.SelectedRow is not { } row) return;
         string path = row.Entry.Path;
         string fileName = row.Entry.FileName;
-        (long Length, long Ticks)? fingerprint = null;
-        try
+        string? passwordError = null;
+        while (true)
         {
-            var info = new FileInfo(path);
-            if (info.Exists) fingerprint = (info.Length, info.LastWriteTimeUtc.Ticks);
+            string? password = null;
+            if (row.Entry.Encrypted)
+            {
+                password = PromptArchivePassword("Verify encrypted backup",
+                    $"Enter the password to verify {fileName}.", "Verify", passwordError);
+                if (password is null) return;
+            }
+            (long Length, long Ticks)? fingerprint = null;
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Exists) fingerprint = (info.Length, info.LastWriteTimeUtc.Ticks);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            statusBeforeVerifyKind = statusKind;
+            statusBeforeVerifyText = status.Text;
+            verifyingBackup = true;
+            historyBusy = false;
+            var (epoch, source) = historySlot.Begin();
+            var token = source.Token;
+            UpdateHistoryActions();
+            SetStatus("Running", $"Verifying {fileName}...");
+            bool retry = false;
+            try
+            {
+                var result = await Task.Run(() => new BackupVerifier().VerifyAsync(path, password, token), token);
+                if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return;
+                if (row.Entry.Encrypted && result.PasswordRejected)
+                {
+                    passwordError = result.Problems.FirstOrDefault() ?? BackupPasswordException.DefaultMessage;
+                    retry = true;
+                }
+                else
+                {
+                    if (fingerprint is { } fp) verificationCache[path] = new CachedVerification(fp.Length, fp.Ticks, result);
+                    RebuildHistoryRows(backupList.SelectedPath ?? path);
+                    if (result.Outcome == BackupVerificationOutcome.Failed)
+                    {
+                        SetStatus("Failed", result.Summary);
+                        statusBeforeVerifyKind = statusBeforeVerifyText = null;
+                        MessageBox.Show(this, string.Join(Environment.NewLine, result.Problems), "Backup verification failed",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    else
+                    {
+                        SetStatus("Success", result.Summary);
+                        statusBeforeVerifyKind = statusBeforeVerifyText = null;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (!token.IsCancellationRequested && historySlot.IsCurrent(epoch) && !IsDisposed && !Disposing)
+                {
+                    SetStatus("Failed", ex.Message);
+                    statusBeforeVerifyKind = statusBeforeVerifyText = null;
+                    MessageBox.Show(this, ex.Message, "Backup verification failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            finally
+            {
+                bool current = historySlot.IsCurrent(epoch);
+                source.Dispose();
+                historySlot.Complete(epoch);
+                if (current)
+                {
+                    verifyingBackup = false;
+                    UpdateHistoryActions();
+                    if (retry && statusBeforeVerifyKind is not null && statusBeforeVerifyText is not null)
+                        SetStatus(statusBeforeVerifyKind, statusBeforeVerifyText);
+                    statusBeforeVerifyKind = statusBeforeVerifyText = null;
+                }
+            }
+            if (retry) continue;
+            return;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        statusBeforeVerifyKind = statusKind;
-        statusBeforeVerifyText = status.Text;
-        verifyingBackup = true;
-        historyBusy = false;
-        var (epoch, source) = historySlot.Begin();
-        var token = source.Token;
-        UpdateHistoryActions();
-        SetStatus("Running", $"Verifying {fileName}...");
-        try
+    }
+
+    internal static async Task<string> ExtractReportToTempAsync(string zipPath, string? password, CancellationToken token)
+    {
+        string text;
+        using (var archive = await BackupArchiveReader.OpenAsync(zipPath, password, token))
         {
-            var result = await Task.Run(() => new BackupVerifier().VerifyAsync(path, token), token);
-            if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return;
-            if (fingerprint is { } fp) verificationCache[path] = new CachedVerification(fp.Length, fp.Ticks, result);
-            RebuildHistoryRows(backupList.SelectedPath ?? path);
-            if (result.Outcome == BackupVerificationOutcome.Failed)
-            {
-                SetStatus("Failed", result.Summary);
-                statusBeforeVerifyKind = statusBeforeVerifyText = null;
-                MessageBox.Show(this, string.Join(Environment.NewLine, result.Problems), "Backup verification failed",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            else
-            {
-                SetStatus("Success", result.Summary);
-                statusBeforeVerifyKind = statusBeforeVerifyText = null;
-            }
+            var entry = archive.FindEntry(BackupFormat.ReportEntry)
+                ?? throw new InvalidDataException("This backup has no manifest/backup-report.txt.");
+            await using var stream = entry.Open();
+            using var reader = new StreamReader(stream, Encoding.UTF8, true);
+            text = await reader.ReadToEndAsync(token);
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            if (!token.IsCancellationRequested && historySlot.IsCurrent(epoch) && !IsDisposed && !Disposing)
-            {
-                SetStatus("Failed", ex.Message);
-                statusBeforeVerifyKind = statusBeforeVerifyText = null;
-                MessageBox.Show(this, ex.Message, "Backup verification failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-        finally
-        {
-            bool current = historySlot.IsCurrent(epoch);
-            source.Dispose();
-            historySlot.Complete(epoch);
-            if (current)
-            {
-                verifyingBackup = false;
-                statusBeforeVerifyKind = statusBeforeVerifyText = null;
-                UpdateHistoryActions();
-            }
-        }
+        string directory = Path.Combine(Path.GetTempPath(), "XivBackup", "reports");
+        Directory.CreateDirectory(directory);
+        string reportPath = Path.Combine(directory, Path.GetFileNameWithoutExtension(zipPath) + "-backup-report.txt");
+        await File.WriteAllTextAsync(reportPath, text, token);
+        return reportPath;
     }
 
     internal static string ExtractReportToTemp(string zipPath)
@@ -435,17 +485,129 @@ internal sealed partial class MainForm
             if (IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
             return;
         }
-        try
+        string? passwordError = null;
+        while (true)
         {
-            string reportPath = await Task.Run(() => ExtractReportToTemp(path));
-            if (IsDisposed || Disposing) return;
-            OpenPath(reportPath);
+            string? password = null;
+            if (row.Entry.Encrypted)
+            {
+                password = PromptArchivePassword("Open encrypted report",
+                    $"Enter the password to open the report for {row.Entry.FileName}.", "Open report", passwordError);
+                if (password is null) return;
+            }
+            try
+            {
+                string reportPath = await Task.Run(() => ExtractReportToTempAsync(path, password, CancellationToken.None));
+                if (IsDisposed || Disposing) return;
+                OpenPath(reportPath);
+                return;
+            }
+            catch (BackupPasswordRequiredException ex) when (row.Entry.Encrypted)
+            {
+                passwordError = ex.Message;
+            }
+            catch (BackupPasswordException ex) when (row.Entry.Encrypted)
+            {
+                passwordError = ex.Message;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+            {
+                if (IsDisposed || Disposing) return;
+                SetStatus("Failed", ex.Message);
+                MessageBox.Show(this, ex.Message, "Cannot open report", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+    }
+
+    async Task DecryptSelectedBackupAsync()
+    {
+        if (active is not null || historySlot.IsActive || closing) return;
+        if (backupList.SelectedRow is not { } row || !row.Entry.Encrypted) return;
+        string path = row.Entry.Path;
+        string fileName = row.Entry.FileName;
+        string? passwordError = null;
+        while (true)
         {
-            if (IsDisposed || Disposing) return;
-            SetStatus("Failed", ex.Message);
-            MessageBox.Show(this, ex.Message, "Cannot open report", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            string? password = PromptArchivePassword("Decrypt backup",
+                $"Enter the password to decrypt {fileName}.", "Decrypt", passwordError);
+            if (password is null) return;
+            string priorKind = statusKind;
+            string priorText = status.Text;
+            historyBusy = true;
+            var (epoch, source) = historySlot.Begin();
+            var token = source.Token;
+            UpdateHistoryActions();
+            SetStatus("Running", $"Decrypting {fileName}...");
+            BackupArchive? archive = null;
+            bool retry = false;
+            bool saved = false;
+            try
+            {
+                archive = await Task.Run(() => BackupArchiveReader.OpenAsync(path, password!, token), token);
+                if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return;
+                string directory = Path.GetDirectoryName(path) ?? "";
+                string defaultPath = Path.Combine(directory, Path.GetFileNameWithoutExtension(path) + "-decrypted.zip");
+                string destination;
+                while (true)
+                {
+                    using var dialog = new SaveFileDialog
+                    {
+                        Filter = "ZIP archives (*.zip)|*.zip|All files (*.*)|*.*",
+                        DefaultExt = "zip",
+                        AddExtension = true,
+                        OverwritePrompt = true,
+                        FileName = Path.GetFileName(defaultPath),
+                        InitialDirectory = directory
+                    };
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    destination = dialog.FileName;
+                    if (!string.Equals(Path.GetFullPath(destination), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+                        break;
+                    MessageBox.Show(this, "Choose a different destination; the encrypted backup cannot be overwritten.",
+                        "Decrypt backup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                SetStatus("Running", $"Decrypting {fileName}...");
+                await Task.Run(() => archive!.SaveDecryptedCopyAsync(destination, token), token);
+                if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return;
+                SetStatus("Success", $"Decrypted copy saved to {destination}.");
+                saved = true;
+            }
+            catch (OperationCanceledException) { }
+            catch (BackupPasswordRequiredException ex)
+            {
+                passwordError = ex.Message;
+                retry = true;
+            }
+            catch (BackupPasswordException ex)
+            {
+                passwordError = ex.Message;
+                retry = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException)
+            {
+                if (!token.IsCancellationRequested && historySlot.IsCurrent(epoch) && !IsDisposed && !Disposing)
+                {
+                    SetStatus("Failed", ex.Message);
+                    MessageBox.Show(this, ex.Message, "Decrypt backup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            finally
+            {
+                archive?.Dispose();
+                bool current = historySlot.IsCurrent(epoch);
+                source.Dispose();
+                historySlot.Complete(epoch);
+                if (current)
+                {
+                    historyBusy = false;
+                    UpdateHistoryActions();
+                    if ((retry || (!saved && statusKind == "Running")) && priorKind is not null && priorText is not null)
+                        SetStatus(priorKind, priorText);
+                }
+            }
+            if (retry) continue;
+            return;
         }
     }
 

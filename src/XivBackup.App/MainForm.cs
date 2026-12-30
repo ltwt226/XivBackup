@@ -24,6 +24,7 @@ internal sealed partial class MainForm : Form
     readonly OptionCheckBox includeOrphans = new() { Text = "Orphaned entries", Detail = "Include uninstalled mods", Indented = true, ConnectorFromAbove = true };
     readonly OptionCheckBox includeJustBackup = new() { Text = "JustBackup archive", Detail = "Latest .zip or .7z" };
     readonly OptionCheckBox includeDalamud = new() { Text = "Dalamud settings", Detail = "dalamudConfig.json" };
+    readonly OptionCheckBox encryptBackup = new() { Text = "Encrypt backup", Detail = "Password-protected (AES-256-GCM)" };
     readonly ThemeButton theme = new() { Tag = "theme", Dock = DockStyle.Fill, Margin = new(0, 8, 0, 8), AccessibleName = "Switch theme" };
     readonly ThemeButton viewZoom = new() { Dock = DockStyle.Fill, Margin = new(0, 8, 8, 8) };
     readonly ViewZoomMenu zoomMenu;
@@ -169,9 +170,9 @@ internal sealed partial class MainForm : Form
         var rightHeading = new Label { Text = "Backup contents", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
         BindFont(rightHeading, UiFontRole.Section);
         rightSection.Controls.Add(rightHeading, 0, 0);
-        var options = Grid(1, 5); options.Tag = "surface"; options.Dock = DockStyle.Fill; options.Margin = Padding.Empty; options.TabIndex = 0;
+        var options = Grid(1, 6); options.Tag = "surface"; options.Dock = DockStyle.Fill; options.Margin = Padding.Empty; options.TabIndex = 0;
         options.ColumnStyles.Add(new(SizeType.Percent, 100));
-        for (int i = 0; i < 5; i++) options.RowStyles.Add(new(SizeType.Percent, 20));
+        for (int i = 0; i < 6; i++) options.RowStyles.Add(new(SizeType.Percent, 100f / 6));
         rightSection.Controls.Add(options, 0, 1);
         AddCheck(options, includeMods, 0, config.IncludeMods);
         includeMods.Margin = new(0, 1, 0, 0);
@@ -180,6 +181,7 @@ internal sealed partial class MainForm : Form
         AddCheck(options, includePenumbra, 2, config.IncludePenumbra);
         AddCheck(options, includeJustBackup, 3, config.IncludeJustBackup);
         AddCheck(options, includeDalamud, 4, config.IncludeDalamud);
+        AddCheck(options, encryptBackup, 5, config.EncryptBackups);
         includeMods.CheckedChanged += (_, _) => SyncOrphanOption();
         SyncOrphanOption();
 
@@ -543,11 +545,28 @@ internal sealed partial class MainForm : Form
         OutputDir = output.Text.Trim(), LogDir = config.LogDir, Theme = config.Theme, ZoomPercent = zoomPercent,
         KeepLastBackups = config.KeepLastBackups,
         IncludeMods = includeMods.Checked, IncludePenumbra = includePenumbra.Checked, IncludeOrphans = includeOrphans.Checked,
-        IncludeJustBackup = includeJustBackup.Checked, IncludeDalamud = includeDalamud.Checked
+        IncludeJustBackup = includeJustBackup.Checked, IncludeDalamud = includeDalamud.Checked,
+        EncryptBackups = encryptBackup.Checked
     };
     async Task RunBackup()
     {
         if (active is not null || installFlow || closing) return;
+        string? backupPassword = null;
+        if (encryptBackup.Checked)
+        {
+            backupPassword = PromptCreateBackupPassword();
+            if (backupPassword is null) return;
+        }
+        BackupEncryption? encryption = null;
+        if (backupPassword is not null)
+        {
+            try { encryption = new BackupEncryption(backupPassword); }
+            catch (ArgumentException ex)
+            {
+                MessageBox.Show(this, ex.Message, "Encrypt backup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+        }
         var snapshot = ReadConfig();
         try { ConfigStore.Save(dataDir, snapshot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { MessageBox.Show(this, ex.Message, "Cannot save settings", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -565,7 +584,8 @@ internal sealed partial class MainForm : Form
         var token = cancellation.Token; var overrideFile = archive.Text.Trim();
         try
         {
-            active = Task.Run(() => service.RunAsync(snapshot, overrideFile, updates, token, line => ((IProgress<string>)lines).Report(line)), token);
+            active = Task.Run(() => service.RunAsync(snapshot, overrideFile, updates, token,
+                line => ((IProgress<string>)lines).Report(line), encryption), token);
             RefreshUpdateActions();
             UpdateHistoryActions();
             var result = await active;
