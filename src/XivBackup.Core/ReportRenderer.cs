@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace XivBackup.Core;
@@ -13,8 +14,8 @@ public static class ReportRenderer
     {
         var b = new StringBuilder();
         b.AppendLine("XivBackup Report").AppendLine("================")
-            .AppendLine($"Generated: {r.GeneratedAt:yyyy-MM-dd HH:mm:ss}")
-            .AppendLine($"Duration (before final zip verification): {r.DurationSeconds:F2}s")
+            .AppendLine($"Generated: {r.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}")
+            .AppendLine($"Duration (before final zip verification): {r.DurationSeconds.ToString("F2", CultureInfo.InvariantCulture)}s")
             .AppendLine($"Mods folder: {r.ModsDir}").AppendLine($"XIVLauncher folder: {r.XIVLauncherDir}")
             .AppendLine($"Output archive: {r.OutputZipName}").AppendLine($"Total mod folders scanned: {r.TotalMods}")
             .AppendLine($"Mod metadata warnings: {r.ModWarnings}").AppendLine($"Orphaned Penumbra entries: {r.OrphanCount}")
@@ -22,7 +23,7 @@ public static class ReportRenderer
         if (r.JustBackup is { } j)
         {
             b.AppendLine("JustBackup Archive:").AppendLine($"  File: {j.FileName}").AppendLine($"  Source: {j.Path}")
-                .AppendLine($"  Modified: {j.LastWriteTime}").AppendLine($"  Age (days): {j.AgeDays:F0}")
+                .AppendLine($"  Modified: {j.LastWriteTime.ToString(CultureInfo.InvariantCulture)}").AppendLine($"  Age (days): {j.AgeDays.ToString("F0", CultureInfo.InvariantCulture)}")
                 .AppendLine($"  Size (bytes): {j.SizeBytes}").AppendLine($"  SHA-256: {j.Sha256}");
             if (j.FileName.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
                 b.AppendLine("  Note: Internal .7z integrity was not verified.");

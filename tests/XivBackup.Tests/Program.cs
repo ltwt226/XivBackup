@@ -30,6 +30,7 @@ internal static class Program
             ("Invalid metadata remains listed", InventoryTests.InvalidMetadataIsAnEntryWarning),
             ("Manifest preserves timestamp and nested arrays", RenderingTests.ManifestCompatibility),
             ("Manifest arrays and timestamps are culture independent", RenderingTests.ArrayShapesAndCulture),
+            ("Report formatting is culture independent", RenderingTests.ReportFormattingIsCultureIndependent),
             ("JustBackup selects newest and honors override", DiscoveryTests.LatestAndOverride),
             ("JustBackup uses configured fallback without changing settings", DiscoveryTests.ConfiguredArchiveFallback),
             ("Preflight creates output and rejects failures", DiscoveryTests.OutputPreflight),
@@ -44,6 +45,7 @@ internal static class Program
             ("Report reflects written archive and collision filename", BackupTests.ReportUsesWrittenArchiveAndFilename),
             ("Midstream cancellation removes partial output", BackupTests.MidstreamCancellation),
             ("Collision during verification retries with the correct report name", BackupTests.CollisionDuringVerification),
+            ("ZIP and log names are culture independent", BackupTests.ZipAndLogNamesAreCultureIndependent),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

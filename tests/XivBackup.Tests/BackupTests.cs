@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Security.Cryptography;
@@ -143,6 +144,42 @@ internal static class BackupTests
         using var report = new StreamReader(zip.GetEntry("manifest/backup-report.txt")!.Open());
         Assert.Equal(Path.GetFileName(result.Path), await report.ReadToEndAsync());
         Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+    }
+
+    public static async Task ZipAndLogNamesAreCultureIndependent()
+    {
+        using var temp = new TempDirectory();
+        var old = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+            var config = BackupConfig.Defaults(temp.Path);
+            config.ModsDir = Path.Combine(temp.Path, "mods");
+            config.XIVLauncherDir = Path.Combine(temp.Path, "launcher");
+            config.JustBackupDir = Path.Combine(temp.Path, "jb");
+            config.IncludeJustBackup = false; config.IncludePenumbra = false;
+            Directory.CreateDirectory(Path.Combine(config.ModsDir, "[test]"));
+            File.WriteAllText(Path.Combine(config.ModsDir, "[test]", "meta.json"), """{"Name":"Test"}""");
+            Directory.CreateDirectory(config.XIVLauncherDir);
+            File.WriteAllText(Path.Combine(config.XIVLauncherDir, "dalamudConfig.json"), "{}");
+            var before = DateTime.Now;
+            var result = await new BackupService().RunAsync(config, null, null, default);
+            var after = DateTime.Now;
+            var prefixes = new[]
+            {
+                before.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                after.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            }.Distinct().ToArray();
+            Assert.True(result.ZipPath != null);
+            Assert.True(result.LogPath != null);
+            var zipName = Path.GetFileName(result.ZipPath!);
+            var logName = Path.GetFileName(result.LogPath!);
+            Assert.True(prefixes.Any(d => zipName.StartsWith($"FFXIV-Backup-{d}_", StringComparison.Ordinal)));
+            Assert.True(prefixes.Any(d => logName.StartsWith($"xivbackup-{d}_", StringComparison.Ordinal)));
+            var firstLine = File.ReadLines(result.LogPath!).First();
+            Assert.True(prefixes.Any(d => firstLine.StartsWith($"[{d} ", StringComparison.Ordinal)));
+        }
+        finally { CultureInfo.CurrentCulture = old; }
     }
 
     sealed class CollidingVerifier(string path) : IZipVerifier

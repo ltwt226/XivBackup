@@ -46,4 +46,24 @@ internal static class RenderingTests
         finally { CultureInfo.CurrentCulture = old; }
         return Task.CompletedTask;
     }
+
+    public static Task ReportFormattingIsCultureIndependent()
+    {
+        var old = CultureInfo.CurrentCulture;
+        try
+        {
+            var report = new BackupReport(new DateTime(2026, 1, 2, 3, 4, 5), "mods", "launcher", "out.zip",
+                1, 0, 0, 0, false, null, [], [], 1.234);
+            foreach (var culture in new[] { "th-TH", "de-DE" })
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+                var text = ReportRenderer.Render(report);
+                Assert.True(text.Contains("Generated: 2026-01-02 03:04:05"));
+                Assert.True(text.Contains("Duration (before final zip verification): 1.23s"));
+                Assert.True(!text.Contains("2569"));
+            }
+        }
+        finally { CultureInfo.CurrentCulture = old; }
+        return Task.CompletedTask;
+    }
 }

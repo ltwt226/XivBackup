@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace XivBackup.Core;
@@ -32,7 +33,7 @@ public sealed class BackupService
             if (!preflight.CanProceed) throw new IOException(preflight.FatalReason);
 
             var generated = DateTime.Now;
-            var name = $"FFXIV-Backup-{generated:yyyy-MM-dd_HHmmss}.zip";
+            var name = $"FFXIV-Backup-{generated.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture)}.zip";
             List<ArchiveItem> items = [];
             void Text(string entry, string content) => items.Add(new(entry, Content: Encoding.UTF8.GetBytes(content), Required: true));
             PenumbraState state = new();

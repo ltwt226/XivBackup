@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace XivBackup.Core;
@@ -12,7 +13,9 @@ public sealed class RunLog
     public RunLog(string directory, Action<string>? callback = null)
     {
         Directory.CreateDirectory(directory);
-        Path = System.IO.Path.Combine(directory, $"xivbackup-{DateTime.Now:yyyy-MM-dd_HHmmss}-{Guid.NewGuid():N}.log");
+        var created = DateTime.Now;
+        Path = System.IO.Path.Combine(directory,
+            $"xivbackup-{created.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid():N}.log");
         this.callback = callback;
         File.WriteAllText(Path, "", new UTF8Encoding(false));
     }
@@ -22,7 +25,7 @@ public sealed class RunLog
         {
             if (level == "WARN") Warnings.Add(message);
             if (level == "ERROR") Errors.Add(message);
-            var line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{level}] {message}";
+            var line = $"[{DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}] [{level}] {message}";
             File.AppendAllText(Path, line + Environment.NewLine, new UTF8Encoding(false));
             callback?.Invoke(line);
         }
