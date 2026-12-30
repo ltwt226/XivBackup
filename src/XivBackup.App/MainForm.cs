@@ -44,12 +44,21 @@ internal sealed partial class MainForm : Form
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;
     int zoomPercent;
+    RoundedSurface? activityPanel;
+    UiMotionHandle? layoutMotion;
+    Action? layoutCancelCleanup;
+    UiMotionHandle? viewMotion;
+    UiMotionOverlay? viewOverlay;
+    bool noticeTargetVisible;
     CancellationTokenSource? cancellation;
     Task<BackupResult>? active;
     bool closing, allowClose, activityExpanded;
 
     internal int ZoomPercent => zoomPercent;
     internal double ZoomFactor => zoomPercent / 100.0;
+    internal bool IsAnimatingLayout => layoutMotion is { Done: false };
+    internal bool IsAnimatingViewTransition => viewMotion is { Done: false };
+    internal bool HasViewOverlay => viewOverlay is not null;
 
     public MainForm(BackupConfig config, BackupService service, string dataDir, UpdateChecker? checker = null,
         Version? currentVersion = null, Func<string, bool>? launchInstaller = null, Func<bool?>? isWindowsDark = null,
@@ -237,7 +246,7 @@ internal sealed partial class MainForm : Form
         run.Margin = new(8, 6, 0, 6); run.TabIndex = 1;
         actions.Controls.Add(run, 2, 0);
 
-        var activityPanel = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, TabIndex = 4 };
+        activityPanel = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, TabIndex = 4 };
         rootLayout.Controls.Add(activityPanel, 0, 4);
         activityLayout = Grid(1, 2); activityLayout.Tag = "surface"; activityLayout.Dock = DockStyle.Fill; activityLayout.Margin = Padding.Empty; activityLayout.TabIndex = 0;
         activityLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -407,10 +416,17 @@ internal sealed partial class MainForm : Form
 
     void SetActivityExpanded(bool expanded)
     {
+        bool changed = activityExpanded != expanded;
         activityExpanded = expanded;
         UpdateTogglePresentation();
         UpdateActivityHint();
-        UpdateResponsiveLayout();
+        if (!changed)
+        {
+            if (viewMotion is null) UpdateResponsiveLayout();
+            return;
+        }
+        if (expanded && activityBody is not null) activityBody.Visible = true;
+        AnimateLayoutTo(noticeTargetVisible, noticeTargetVisible ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0);
     }
 
     void UpdateActivityHint()
@@ -454,19 +470,94 @@ internal sealed partial class MainForm : Form
         old?.Dispose();
     }
 
+    LayoutHeights TargetHeights(bool noticeVisible)
+    {
+        double scale = UiLayout.ScaleFactor(DeviceDpi, ZoomPercent);
+        return recentBackupsMode
+            ? UiLayout.CalculateHistoryHeights(ClientSize.Height, noticeVisible, activityExpanded, scale)
+            : UiLayout.CalculateHeights(ClientSize.Height, noticeVisible, activityExpanded, scale);
+    }
+
+    void UpdateContentColumnWidth()
+    {
+        if (shellLayout is null) return;
+        int availableWidth = Math.Max(0, ClientSize.Width - shellLayout.Padding.Horizontal);
+        shellLayout.ColumnStyles[1].Width = Math.Min(availableWidth, UiDrawing.Scale(this, UiLayout.MaxContentWidth));
+    }
+
+    void ApplyLayoutHeights(LayoutHeights heights)
+    {
+        if (rootLayout is null) return;
+        rootLayout.RowStyles[2].Height = heights.WorkspaceRowHeight;
+        rootLayout.RowStyles[4].Height = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + heights.LogBodyHeight;
+    }
+
+    void CancelLayoutAnimation()
+    {
+        layoutMotion?.Cancel();
+        layoutMotion = null;
+        var cleanup = layoutCancelCleanup;
+        layoutCancelCleanup = null;
+        cleanup?.Invoke();
+    }
+
     void UpdateResponsiveLayout()
     {
         if (rootLayout is null || shellLayout is null) return;
-        int availableWidth = Math.Max(0, ClientSize.Width - shellLayout.Padding.Horizontal);
-        shellLayout.ColumnStyles[1].Width = Math.Min(availableWidth, UiDrawing.Scale(this, UiLayout.MaxContentWidth));
-        bool notice = updateRoot is not null && updateRoot.RowStyles[1].Height > 0;
-        double scale = UiLayout.ScaleFactor(DeviceDpi, ZoomPercent);
-        var heights = recentBackupsMode
-            ? UiLayout.CalculateHistoryHeights(ClientSize.Height, notice, activityExpanded, scale)
-            : UiLayout.CalculateHeights(ClientSize.Height, notice, activityExpanded, scale);
-        rootLayout.RowStyles[2].Height = heights.WorkspaceRowHeight;
-        rootLayout.RowStyles[4].Height = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + heights.LogBodyHeight;
+        CancelLayoutAnimation();
+        CancelViewTransition();
+        UpdateContentColumnWidth();
+        var heights = TargetHeights(noticeTargetVisible);
+        rootLayout.RowStyles[1].Height = noticeTargetVisible ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0;
+        if (updateSurface is not null) updateSurface.Visible = noticeTargetVisible;
+        ApplyLayoutHeights(heights);
+        if (activityBody is not null) activityBody.Visible = activityExpanded;
         UpdateActivityRegion();
+    }
+
+    void AnimateLayoutTo(bool noticeVisible, int noticeHeight, Action? onCompleted = null,
+        int durationMs = UiMotion.BaseMs, Func<double, double>? easing = null, Action? onCancel = null)
+    {
+        if (rootLayout is null || shellLayout is null) { onCompleted?.Invoke(); return; }
+        CancelLayoutAnimation();
+        CancelViewTransition();
+        UpdateContentColumnWidth();
+        int startW = (int)rootLayout.RowStyles[2].Height;
+        int startA = (int)rootLayout.RowStyles[4].Height;
+        int startN = (int)rootLayout.RowStyles[1].Height;
+        var target = TargetHeights(noticeVisible);
+        int targetW = target.WorkspaceRowHeight;
+        int targetA = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + target.LogBodyHeight;
+        if (!UiMotion.ShouldAnimate(this) || (startW == targetW && startA == targetA && startN == noticeHeight))
+        {
+            rootLayout.RowStyles[1].Height = noticeHeight;
+            ApplyLayoutHeights(target);
+            if (activityBody is not null) activityBody.Visible = activityExpanded;
+            UpdateActivityRegion();
+            onCompleted?.Invoke();
+            return;
+        }
+        layoutCancelCleanup = onCancel;
+        var handle = UiMotion.Animate(this, 0, 1, durationMs, easing ?? UiMotion.Emphasized, t =>
+        {
+            if (rootLayout is null) return;
+            rootLayout.RowStyles[1].Height = (int)Math.Round(startN + (noticeHeight - startN) * t);
+            rootLayout.RowStyles[2].Height = (int)Math.Round(startW + (targetW - startW) * t);
+            rootLayout.RowStyles[4].Height = (int)Math.Round(startA + (targetA - startA) * t);
+            UpdateActivityRegion();
+        }, () =>
+        {
+            layoutMotion = null;
+            layoutCancelCleanup = null;
+            if (rootLayout is null) { onCompleted?.Invoke(); return; }
+            rootLayout.RowStyles[1].Height = noticeHeight;
+            ApplyLayoutHeights(target);
+            if (activityBody is not null) activityBody.Visible = activityExpanded;
+            UpdateActivityRegion();
+            onCompleted?.Invoke();
+        });
+        layoutMotion = handle.Done ? null : handle;
+        if (handle.Done) layoutCancelCleanup = null;
     }
 
     static Icon LoadAppIcon()
@@ -478,7 +569,12 @@ internal sealed partial class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { historySlot.Dispose(); zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); appIcon.Dispose(); }
+        if (disposing)
+        {
+            CancelLayoutAnimation();
+            CancelViewTransition();
+            historySlot.Dispose(); zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); appIcon.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -534,6 +630,7 @@ internal sealed partial class MainForm : Form
         finally { ResumeLayout(true); }
         oldFonts.Dispose();
         UpdateZoomPresentation();
+        viewZoom.Flash();
         UpdateResponsiveLayout();
         Invalidate(true);
         SaveZoom();
@@ -543,7 +640,12 @@ internal sealed partial class MainForm : Form
         try { var saved = ConfigStore.Load(dataDir); saved.ZoomPercent = zoomPercent; ConfigStore.Save(dataDir, saved); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.AppendText($"[WARN] Cannot save zoom: {ex.Message}\r\n"); }
     }
-    void SetStatus(string kind, string message) { statusKind = kind; status.Text = message; ThemeApplier.Status(status, statusMark, palette, kind); }
+    void SetStatus(string kind, string message)
+    {
+        bool changed = !string.Equals(kind, statusKind, StringComparison.Ordinal);
+        statusKind = kind; status.Text = message; ThemeApplier.Status(status, statusMark, palette, kind);
+        if (changed && (kind is "Success" or "Warnings" or "Failed")) statusMark.Pulse();
+    }
     BackupConfig ReadConfig() => new()
     {
         ModsDir = mods.Text.Trim(), XIVLauncherDir = launcher.Text.Trim(), JustBackupDir = justBackup.Text.Trim(),

@@ -215,8 +215,10 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
         CancelButton = CloseButton;
         AcceptButton = CompareButton;
         FormClosing += OnFormClosing;
+        Load += (_, _) => UiMotion.PrepareDialog(this);
         Shown += (_, _) =>
         {
+            UiMotion.PlayDialogEntrance(this);
             PathBox.Focus();
             PathBox.SelectAll();
         };

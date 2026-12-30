@@ -126,19 +126,58 @@ internal sealed class OptionCheckBox : CheckBox
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal bool ConnectorBelow { get; init; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal bool ConnectorFromAbove { get; init; }
     ThemePalette? palette;
-    bool hovered;
+    double hoverAmount, focusAmount;
+    UiMotionHandle? hoverMotion, focusMotion;
+    internal double HoverAmount => hoverAmount;
+    internal double FocusAmount => focusAmount;
     public OptionCheckBox()
     {
         AutoSize = false;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
     }
     public void ApplyPalette(ThemePalette p) { palette = p; Invalidate(); }
-    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered = true; Invalidate(); }
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = false; Invalidate(); }
+    void Animate(ref UiMotionHandle? handle, double from, double to, int durationMs,
+        Func<double, double> easing, Action<double> apply)
+    {
+        handle?.Cancel();
+        handle = UiMotion.Animate(this, from, to, durationMs, easing, apply);
+    }
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        if (!Enabled) return;
+        Animate(ref hoverMotion, hoverAmount, 1, UiMotion.FastMs, UiMotion.Standard,
+            value => { hoverAmount = value; Invalidate(); });
+    }
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        Animate(ref hoverMotion, hoverAmount, 0, UiMotion.FastMs, UiMotion.Standard,
+            value => { hoverAmount = value; Invalidate(); });
+    }
     protected override void OnCheckedChanged(EventArgs e) { base.OnCheckedChanged(e); Invalidate(); }
-    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
-    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        Animate(ref focusMotion, focusAmount, 1, UiMotion.FocusMs, UiMotion.Standard,
+            value => { focusAmount = value; Invalidate(); });
+    }
+    protected override void OnLostFocus(EventArgs e)
+    {
+        base.OnLostFocus(e);
+        Animate(ref focusMotion, focusAmount, 0, UiMotion.FocusMs, UiMotion.Standard,
+            value => { focusAmount = value; Invalidate(); });
+    }
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        base.OnEnabledChanged(e);
+        if (!Enabled)
+        {
+            hoverMotion?.Cancel(); hoverMotion = null;
+            hoverAmount = 0;
+        }
+        Invalidate();
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -149,9 +188,9 @@ internal sealed class OptionCheckBox : CheckBox
         int s(int n) => UiDrawing.Scale(this, n);
         int size = s(18), gap = s(10), baseLeft = s(8);
         int left = baseLeft + (Indented ? size + gap : 0), top = (Height - size) / 2;
-        if (hovered && Enabled)
+        if (hoverAmount > 0.001 && Enabled)
         {
-            using var hover = new SolidBrush(p["Hover"]);
+            using var hover = new SolidBrush(UiMotion.Lerp(p["Surface"], p["Hover"], hoverAmount));
             using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), s(4));
             g.FillPath(hover, shape);
         }
@@ -188,11 +227,12 @@ internal sealed class OptionCheckBox : CheckBox
         TextRenderer.DrawText(g, Text, Font, title, Enabled ? p["Ink"] : p["DisabledText"], TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         using var detailFont = new Font(Font.FontFamily, Math.Max(8f, Font.Size - 1.5f), FontStyle.Regular);
         TextRenderer.DrawText(g, Detail, detailFont, detail, Enabled ? p["Muted"] : p["DisabledText"], TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        if (Focused && ShowFocusCues)
+        if (focusAmount > 0.001 && ShowFocusCues)
         {
             int margin = s(1);
             using var focus = UiDrawing.Rounded(new(margin, margin, Width - margin * 2 - 1, Height - margin * 2 - 1), s(4));
-            using var pen = new Pen(p["Accent"], s(2));
+            int alpha = (int)Math.Round(255 * Math.Clamp(focusAmount, 0, 1));
+            using var pen = new Pen(Color.FromArgb(alpha, p["Accent"].R, p["Accent"].G, p["Accent"].B), s(2));
             g.DrawPath(pen, focus);
         }
     }
@@ -201,12 +241,41 @@ internal sealed class OptionCheckBox : CheckBox
 internal sealed class StatusMark : Control
 {
     Color color;
+    double pulseProgress;
+    UiMotionHandle? pulseMotion;
+    internal bool IsPulsing => pulseMotion is { Done: false };
     public StatusMark() { TabStop = false; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); }
     public void SetColor(Color value) { color = value; Invalidate(); }
+
+    internal void Pulse()
+    {
+        pulseMotion?.Cancel();
+        pulseMotion = null;
+        pulseProgress = 0;
+        if (!UiMotion.ShouldAnimate(this)) { Invalidate(); return; }
+        var handle = UiMotion.Animate(this, 0, 1, UiMotion.PulseMs, UiMotion.Standard,
+            value => { pulseProgress = value; Invalidate(); },
+            () => { pulseProgress = 0; pulseMotion = null; Invalidate(); });
+        pulseMotion = handle.Done ? null : handle;
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        int size = Math.Min(UiDrawing.Scale(this, 8), Math.Min(Width, Height));
+        int maxSize = Math.Max(1, Math.Min(Width, Height));
+        int size = Math.Min(UiDrawing.Scale(this, 8), maxSize);
+        if (pulseProgress > 0.001)
+        {
+            float p = (float)Math.Clamp(pulseProgress, 0, 1);
+            float diameter = size + Math.Max(0, maxSize - size) * p;
+            if (diameter > size)
+            {
+                int alpha = (int)Math.Round(255 * (1 - p));
+                using var ring = new Pen(Color.FromArgb(Math.Clamp(alpha, 0, 255), color.R, color.G, color.B),
+                    Math.Max(1, UiDrawing.Scale(this, 1)));
+                e.Graphics.DrawEllipse(ring, (size - diameter) / 2f, (Height - diameter) / 2f, diameter, diameter);
+            }
+        }
         using var fill = new SolidBrush(color);
         e.Graphics.FillEllipse(fill, 0, (Height - size) / 2, size, size);
     }

@@ -182,6 +182,23 @@ internal static class Program
             ("Encryption layout fits at zoom and minimum size", AppPresentationTests.EncryptionLayoutFitsAtZoomAndMinimumSize),
             ("History decrypt action follows encrypted selection", AppPresentationTests.HistoryDecryptEnablementFollowsSelection),
             ("Encrypted report extraction uses password", AppPresentationTests.EncryptedReportExtractionUsesPassword),
+            ("Motion tokens and easing curves", MotionTests.TokensAndEasingCurves),
+            ("Motion color lerp interpolates and clamps", MotionTests.ColorLerpInterpolatesAndClamps),
+            ("Reduced motion snaps animations synchronously", MotionTests.ReducedMotionSnapsAnimationsSynchronously),
+            ("Motion timer animates completes and cancel stops", MotionTests.TimerAnimatesCompletesAndCancelStops),
+            ("Should animate requires visible handled control", MotionTests.ShouldAnimateRequiresVisibleHandledControlAndEnabled),
+            ("Motion capture returns null for unavailable controls", MotionTests.CaptureReturnsNullForUnavailableControls),
+            ("Theme button transitions snap and flash", MotionTests.ThemeButtonTransitionsSnapAndFlash),
+            ("Option checkbox transitions snap", MotionTests.OptionCheckBoxTransitionsSnap),
+            ("View zoom menu hover snaps and clears", MotionTests.ViewZoomMenuHoverSnapsAndClears),
+            ("Update notice snaps without motion", MotionTests.UpdateNoticeSnapsWithoutMotion),
+            ("Activity toggle snaps without motion", MotionTests.ActivityToggleSnapsWithoutMotion),
+            ("Overlay crossfades and slides", MotionTests.OverlayCrossfadesAndSlides),
+            ("View switch snaps without motion and cleans overlay", MotionTests.ViewSwitchSnapsWithoutMotionAndCleansOverlay),
+            ("Dialog entrance falls back without motion", MotionTests.DialogEntranceFallsBackWithoutMotion),
+            ("Status mark pulse falls back without motion", MotionTests.StatusMarkPulseFallsBackWithoutMotion),
+            ("Layout animation cancels active view transition", MotionTests.LayoutAnimationCancelsActiveViewTransition),
+            ("Superseded banner hide hides surface", MotionTests.SupersededBannerHideHidesSurface),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
