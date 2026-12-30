@@ -933,7 +933,8 @@ internal static class AppPresentationTests
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
             form.ShowRecentBackups();
             form.PerformAutoScale();
-            form.Size = form.MinimumSize;
+            form.MinimumSize = Size.Empty;
+            form.Size = new Size(1380, 1080);
             typeof(MainForm).GetMethod("UpdateResponsiveLayout", flags)!.Invoke(form, null);
             form.PerformLayout();
             T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
