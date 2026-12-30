@@ -18,6 +18,7 @@ Run the app with a fresh temporary `--data-dir`, and run `dotnet run --project t
 
 - [ ] With Windows in dark mode and a fresh data directory, confirm the workspace opens dark. Switch to light mode, restart with the same directory and confirm light persists.
 - [ ] In `system-dark`, confirm the workspace and title bar open dark and the theme button offers **Light mode**.
+- [ ] With a fresh data directory still on the automatic theme, run a backup with synthetic inputs and confirm `config.json` keeps `"Theme": "System"`. Change the Windows app theme, relaunch, and confirm XivBackup follows it.
 
 ## Update checker
 
