@@ -163,7 +163,7 @@ Point sizes should be chosen to render at these pixel sizes at 96 DPI (for examp
 
 - Theme resolution, `System` fallback, explicit Light/Dark save on toggle, and preserving `System` when saving settings during a backup remain unchanged.
 - Keep `AutomationLiveSetting.Polite` on the status label, set accessible names on the icon-only theme button, ghost path/output/log buttons, activity toggle, progress bars and log scrollbar. Do not rely on color alone: status has a dot plus text; the orphan option has a text hint when locked.
-- Keyboard tab order follows visual order: header utilities, location fields and their Browse buttons, output field and its buttons, content options, Create Backup, Open Log, activity toggle, then the log when expanded. Focus cues must remain visible on both neutral and accent backgrounds in both themes.
+- Keyboard tab order follows visual order: header utilities, location fields and their Browse buttons, content options, output folder field and its Browse/Open Output buttons, Create Backup, Open Log, activity toggle, then the log when expanded. Focus cues must remain visible on both neutral and accent backgrounds in both themes.
 - Keep the polite status messages, backup cancellation, last ZIP/log behavior and update flow untouched.
 
 ## Implementation map
