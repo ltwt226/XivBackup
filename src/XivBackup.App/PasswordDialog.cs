@@ -10,6 +10,7 @@ internal sealed class BackupPasswordDialog : Form, IZoomFactorProvider
     readonly ThemePalette palette;
     readonly PasswordDialogMode mode;
     readonly double zoomFactor;
+    readonly Icon appIcon;
 
     internal TextBox PasswordBox { get; }
     internal TextBox? ConfirmBox { get; }
@@ -25,6 +26,8 @@ internal sealed class BackupPasswordDialog : Form, IZoomFactorProvider
         this.palette = palette;
         this.mode = mode;
         this.zoomFactor = zoomFactor;
+        appIcon = AppIcon.Load();
+        Icon = appIcon;
         Text = title;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -213,6 +216,12 @@ internal sealed class BackupPasswordDialog : Form, IZoomFactorProvider
         UiMotion.PlayDialogEntrance(this);
         PasswordBox.Focus();
         PasswordBox.SelectAll();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) appIcon.Dispose();
+        base.Dispose(disposing);
     }
 
     internal bool ValidateAndCapture()

@@ -148,6 +148,7 @@ internal static class Program
             ("Option checkbox indents child under parent label", AppPresentationTests.OptionCheckBoxIndentedChildAlignsWithParentLabel),
             ("Orphaned entries connects to mod manifest", AppPresentationTests.MainFormConnectsOrphanedEntriesToModManifest),
             ("Main form uses the brand mark window icon", AppPresentationTests.MainFormUsesBrandMarkWindowIcon),
+            ("Dialogs use the brand mark window icon", AppPresentationTests.DialogsUseBrandMarkWindowIcon),
             ("UI fonts choose installed families with fallbacks", AppPresentationTests.UiFontsChooseInstalledFamiliesWithFallbacks),
             ("UI fonts scale with zoom", AppPresentationTests.UiFontsScaleWithZoom),
             ("Font point scale composes zoom with monitor DPI", AppPresentationTests.FontPointScaleComposesZoomWithMonitorDpi),

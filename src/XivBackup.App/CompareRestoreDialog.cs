@@ -11,6 +11,7 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
     readonly double zoomFactor;
     readonly string modsDir, xivLauncherDir, outputDir, dataDir;
     readonly RestoreService restoreService;
+    readonly Icon appIcon;
 
     internal TextBox PathBox { get; }
     internal ThemeButton BrowseButton { get; }
@@ -41,6 +42,8 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
         this.outputDir = outputDir;
         this.dataDir = dataDir;
         this.restoreService = restoreService ?? new RestoreService();
+        appIcon = AppIcon.Load();
+        Icon = appIcon;
 
         Text = "Compare / Restore";
         FormBorderStyle = FormBorderStyle.Sizable;
@@ -569,6 +572,7 @@ internal sealed class CompareRestoreDialog : Form, IZoomFactorProvider
             operation?.Dispose();
             operation = null;
             DisposeArchive();
+            appIcon.Dispose();
         }
         base.Dispose(disposing);
     }
