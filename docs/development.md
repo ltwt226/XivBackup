@@ -15,7 +15,7 @@ Publish the framework-dependent, single-file Windows x64 build
 dotnet publish src/XivBackup.App -c Release -p:PublishProfile=WinX64
 ```
 
-The executable is written to `src/XivBackup.App/bin/Release/net10.0-windows/win-x64/publish`. The app uses `AppContext.BaseDirectory` for its default data directory. Pass `--data-dir <path>` to use an isolated settings and log directory.
+The executable is written to `src/XivBackup.App/bin/Release/net10.0-windows/win-x64/publish`. Portable builds use the executable directory for data. Installed builds use `%LOCALAPPDATA%\XivBackup`. Pass `--data-dir <path>` to use an isolated settings and log directory.
 
 ## Build the Windows installer
 
@@ -30,6 +30,19 @@ The build restores the pinned Inno Setup compiler from NuGet, publishes a self-c
 The installer installs for the current user without administrator access. Its marker file makes the app use `%LOCALAPPDATA%\XivBackup` for settings, logs and default output. Portable builds retain their existing behavior. Uninstalling removes the program and shortcuts while preserving user data.
 
 The **Windows installer** GitHub Actions workflow can be run manually to produce a build artifact. Pushing a tag such as `v1.2.3` builds the matching version and attaches the setup file to a GitHub Release. Local builds use the version in `Directory.Build.props`, which can be overridden with `-p:Version=1.2.3`.
+
+## Publish a release
+
+1. Update `Version` in `Directory.Build.props` to the intended `X.Y.Z` version.
+2. Build the solution and run the tests. Commit the version change and push the release commit to `main`.
+3. Tag that commit with `vX.Y.Z` and push the tag. The workflow runs tests, builds the installer and publishes the release with `XivBackup-Setup-win-x64.exe`.
+4. Check the [Actions page](https://github.com/ltwt226/XivBackup/actions) for a successful run and confirm the installer is attached on the [Releases page](https://github.com/ltwt226/XivBackup/releases).
+
+A manual workflow run produces an artifact only. The in-app checker reads the latest stable release and compares its tag with the installed assembly version. Existing versions without the checker need one manual update first.
+
+## Theme behavior
+
+The default theme is light. Switching themes saves the choice in `config.json` immediately, without saving other unsaved edits. The app does not currently detect the Windows app theme on first launch or follow later Windows theme changes. A possible future improvement is to use the Windows app theme when no preference has been saved, then retain explicit user choices.
 
 ## Tests
 

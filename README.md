@@ -48,12 +48,14 @@ For source builds and instructions on producing the installer, see the [developm
 ## Using the app
 
 - **Mods folder** points to your Penumbra mod folder. **XIVLauncher folder** contains your launcher and plugin settings.
-- **JustBackup folder** is where the app looks for the newest `.zip` or `.7z`. Use **Archive override (once)** to choose a different archive for one run.
+- **JustBackup folder** is where the app looks for the newest `.zip` or `.7z`. Use **Archive override (once)** to choose a different archive. Clear the field to resume automatic discovery.
 - **Output folder** is where the finished ZIP is saved. The default is the `out` folder in the app's data directory.
 - **Orphaned entries** adds uninstalled mods still referenced by Penumbra to the manifest. It is off by default.
 - **Dark mode** and **Light mode** switch the theme and remember your choice.
 
 The ZIP includes `RESTORE.md` with restore instructions and `manifest/backup-report.txt` with the run summary. A warning means the backup was created with something to review. A failed or canceled run leaves no partial ZIP.
+
+See the [user guide](docs/user-guide.md) for what each option saves, how to restore a backup and how to interpret warnings.
 
 ## Settings location
 
