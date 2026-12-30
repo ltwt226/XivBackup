@@ -56,7 +56,7 @@ internal sealed partial class MainForm
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 62));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 62));
         toolbar.ColumnStyles.Add(new(SizeType.Percent, 100));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 62));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 78));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 56));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 108));
         toolbar.ColumnStyles.Add(new(SizeType.Absolute, 104));

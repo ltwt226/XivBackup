@@ -44,6 +44,14 @@ A manual workflow run produces an artifact only. The in-app checker reads the la
 
 A new config stores `Theme: "System"`. On each launch, `System` resolves to the Windows app theme from `AppsUseLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` (`0` = dark, `1` = light), falling back to light when it is unavailable or unexpected. Switching themes saves an explicit `Light` or `Dark` choice in `config.json` immediately, without saving other unsaved edits. Saving settings during a backup preserves `System`, so the next launch checks Windows again. The app does not follow Windows theme changes while open. The theme button is icon-only; its tooltip and accessible name read `Switch to light mode` / `Switch to dark mode`.
 
+## Backup history and verification
+
+`BackupFormat` defines the embedded metadata entries: `manifest/backup-report.txt` and `manifest/checksums.json`. The checksum manifest is UTF-8 JSON with `schemaVersion: 1`, `algorithm: "SHA-256"` and ordinal-sorted `{name, length, sha256}` entries covering every other ZIP entry including the report, but not itself. `VerifiedZipWriter` writes and verifies both generated files; its returned payload summary excludes them. `ZipHashing` holds the shared SHA-256 streaming helpers used by write-time and later verification.
+
+`BackupVerifier` checks an existing archive against its manifest, collecting missing/extra entries and length/SHA-256 mismatches; malformed manifests fail without throwing. Archives without a manifest use a full-read CRC-32 check and report `LegacyVerified` instead of SHA-256 verification. `BackupHistoryScanner` lists top-level `FFXIV-Backup-<yyyy-MM-dd_HHmmss>[-<n>].zip` files and reads report status/date plus checksum availability (`Sha256`, `Legacy` or `Unknown` for unreadable archives) without aborting on per-file errors. `BackupRetention.Plan`/`Prune` share the same filename ordering and support protected paths so the current run's ZIP is never pruned. `BackupConfig.KeepLastBackups` defaults to `0` (keep all); `BackupService` prunes after a verified backup only when it is greater than zero and logs results.
+
+The lower panel's Recent backups mode shares the activity panel's header, theme and zoom plumbing. `UiLayout.CalculateHistoryHeights` gives the history body the slack above the 312px workspace minimum (252px at the 760px default, 113px with the notice at the 681px minimum client, capped at 320px on tall windows) without changing the activity log budget. `BackupHistoryList` is a themed owner-drawn list (scaled through `UiDrawing`), `HistoryOperationSlot` cancels/ignores stale scans and verifications, and verification results are cached for the session only while path/size/mtime match. Generated fixtures `Fixtures/Expected/backup-report.txt` and `RESTORE.md` were updated intentionally; `mods.md`/`mods.json` fixtures are unchanged.
+
 ## Tests
 
 ```text
@@ -56,7 +64,7 @@ Use the [Windows UI smoke checklist](ui-smoke-checklist.md) for interactive chec
 
 The update checker requests the latest stable release from the public GitHub repository. The app supplies its assembly version and owns the HTTP client. Tests inject an HTTP handler and never download or launch a real installer.
 
-For simulated Windows UI checks, run `dotnet run --project tests/XivBackup.UiSmoke` and choose a scenario. You can also pass a scenario after `--`, such as `-- slow`. The launcher uses temporary synthetic inputs and a fake installer launcher. The `backup` scenario delays ZIP verification for 15 seconds to make the active-backup state visible.
+For simulated Windows UI checks, run `dotnet run --project tests/XivBackup.UiSmoke` and choose a scenario. You can also pass a scenario after `--`, such as `-- slow`. The launcher uses temporary synthetic inputs and a fake installer launcher. The `backup` scenario delays ZIP verification for 15 seconds to make the active-backup state visible. The `history` scenario opens Recent backups mode with synthetic new, warning, legacy and corrupt backups in a temporary output folder.
 
 ## Display scaling
 

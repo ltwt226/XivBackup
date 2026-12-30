@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -17,8 +19,8 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         string? scenario = args.FirstOrDefault() ?? ChooseScenario();
         if (scenario is null) return;
-        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom"))
-            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark or zoom.");
+        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom" or "history"))
+            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark, zoom or history.");
         var directory = Directory.CreateTempSubdirectory("XivBackupUiSmoke-");
         try
         {
@@ -33,6 +35,7 @@ internal static class Program
             File.WriteAllText(Path.Combine(config.XIVLauncherDir, "dalamudConfig.json"), "{} ");
             if (scenario == "backup") config.IncludeJustBackup = false;
             if (scenario == "zoom") config.ZoomPercent = 150;
+            if (scenario == "history") CreateHistory(config.OutputDir);
             var service = new BackupService(writer: scenario == "backup" ? new VerifiedZipWriter(verifier: new DelayedVerifier()) : null);
             using var form = new MainForm(config, service, directory.FullName,
                 new UpdateChecker(client), new Version(1, 0, 0, 0), path =>
@@ -44,9 +47,39 @@ internal static class Program
                 }, isWindowsDark: () => scenario == "system-dark");
             if (scenario == "minimum") form.Size = form.MinimumSize;
             if (scenario == "zoom") form.Size = form.MinimumSize;
+            if (scenario == "history") form.Shown += (_, _) => form.ShowRecentBackups();
             Application.Run(form);
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    static string SyntheticReport(DateTime generated, int warnings, int errors) =>
+        "XivBackup Report\n================\n" +
+        $"Generated: {generated.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}\n" +
+        $"Warnings ({warnings}):\n  (none)\nErrors ({errors}):\n  (none)\n";
+
+    static void CreateHistory(string outputDir)
+    {
+        Directory.CreateDirectory(outputDir);
+        var writer = new VerifiedZipWriter();
+        writer.WriteAsync(Path.Combine(outputDir, "FFXIV-Backup-2026-12-29_091000.zip"),
+            [new("RESTORE.md", Content: Encoding.UTF8.GetBytes("# Restore"), Required: true)],
+            _ => SyntheticReport(new DateTime(2026, 12, 29, 9, 10, 0), 0, 0), default).GetAwaiter().GetResult();
+        writer.WriteAsync(Path.Combine(outputDir, "FFXIV-Backup-2026-12-28_203100.zip"),
+            [new("RESTORE.md", Content: Encoding.UTF8.GetBytes("# Restore"), Required: true)],
+            _ => SyntheticReport(new DateTime(2026, 12, 28, 20, 31, 0), 2, 0), default).GetAwaiter().GetResult();
+        using (var legacy = ZipFile.Open(Path.Combine(outputDir, "FFXIV-Backup-2026-12-27_080000.zip"), ZipArchiveMode.Create))
+        {
+            var report = legacy.CreateEntry("manifest/backup-report.txt");
+            using (var stream = report.Open())
+                stream.Write(Encoding.UTF8.GetBytes(SyntheticReport(new DateTime(2026, 12, 27, 8, 0, 0), 1, 0)));
+            var restore = legacy.CreateEntry("RESTORE.md");
+            using (var stream = restore.Open())
+                stream.Write(Encoding.UTF8.GetBytes("# Restore"));
+        }
+        File.WriteAllBytes(Path.Combine(outputDir, "FFXIV-Backup-2026-12-26_070000.zip"), [1, 2, 3, 4]);
+        File.WriteAllText(Path.Combine(outputDir, "unrelated.zip"), "not a backup");
+        File.WriteAllText(Path.Combine(outputDir, "notes.txt"), "notes");
     }
 
     sealed class DelayedVerifier : IZipVerifier
@@ -64,7 +97,7 @@ internal static class Program
             StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false };
         var choices = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 16, Top = 38, Width = 308 };
-        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom"]);
+        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom", "history"]);
         choices.SelectedIndex = 0;
         var start = new Button { Text = "Start", DialogResult = DialogResult.OK, Left = 234, Top = 80, Width = 90 };
         form.Controls.Add(new Label { Text = "Simulated release scenario", Left = 16, Top = 14, AutoSize = true });
@@ -79,7 +112,7 @@ internal static class Program
             if (request.RequestUri!.Host == "api.github.com")
             {
                 if (scenario == "offline") throw new HttpRequestException("Simulated offline response.");
-                string tag = scenario == "current" ? "v1.0.0" : "v1.2.0";
+                string tag = scenario is "current" or "history" ? "v1.0.0" : "v1.2.0";
                 string page = $"https://github.com/ltwt226/XivBackup/releases/tag/{tag}";
                 var releaseBytes = new byte[scenario == "slow" ? 1024 * 1024 : 32];
                 string digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(releaseBytes));
