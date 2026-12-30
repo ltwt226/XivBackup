@@ -28,7 +28,7 @@ https://github.com/NightmareXIV/JustBackup/blob/master/README.md#restoring-a-bac
 ## 5. Re-download Mods (if rebuilding from scratch)
 Open `manifest/mods.html` in a browser (self-contained, with clickable website links), or use `manifest/mods.md` or `manifest/mods.json`, to see each mod's real name, author, version, description, source link, and Penumbra collection/priority state.
 
-**Important:** Penumbra links saved priorities and selected options to each mod's **exact folder name** in `C:\FFXIV Mods`. Restore or rename re-downloaded mod folders to match the `Exact Folder` column in `manifest/mods.md` or `manifest/mods.html`.
+**Important:** Penumbra links saved priorities and selected options to each mod's **exact folder name** in `C:\FFXIV Mods`. Restore or rename re-downloaded mod folders to match the `Exact Folder` column in `manifest/mods.md` or the `Exact Folder` field in `manifest/mods.html`.
 
 ## 6. Verify a backup
 Every new XivBackup archive includes `manifest/checksums.json`, which lists the length and SHA-256 of every other file in the ZIP (it does not list itself). Use the **Verify** action in XivBackup's **Recent backups** view to re-check the archive after copying, syncing or moving it, or compare each file against the manifest manually. Older backups without a manifest can be checked with the legacy ZIP CRC check, which is weaker than SHA-256 verification.
