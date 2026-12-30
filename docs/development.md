@@ -60,7 +60,7 @@ For simulated Windows UI checks, run `dotnet run --project tests/XivBackup.UiSmo
 
 ## Display scaling
 
-The app uses Per-Monitor V2 DPI awareness through `ApplicationHighDpiMode` in `src/XivBackup.App/XivBackup.App.csproj`. Custom-drawn controls size pens, corner radii and hit areas from `DeviceDpi` with `UiDrawing.Scale`; new drawing code should do the same so it stays sharp when the window moves between displays with different scaling. The UI smoke launcher uses the same DPI mode.
+The app uses Per-Monitor V2 DPI awareness through `ApplicationHighDpiMode` in `src/XivBackup.App/XivBackup.App.csproj`. The form uses `AutoScaleMode.Dpi` so fixed layout metrics scale consistently with point-sized fonts across displays. Custom-drawn controls size pens, corner radii and hit areas from `DeviceDpi` with `UiDrawing.Scale`; new drawing code should do the same so it stays sharp when the window moves between displays with different scaling. The UI smoke launcher uses the same DPI mode.
 
 ## Project layout
 
