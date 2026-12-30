@@ -6,7 +6,7 @@ Select the components you want under **Backup contents**. XivBackup writes a ZIP
 
 | Option | Contents |
 | --- | --- |
-| Mod manifest | `manifest/mods.md`, `manifest/mods.json` and self-contained `manifest/mods.html` (with clickable website links) describe the mod folders and their metadata. Mod files themselves are not copied. |
+| Mod manifest | `manifest/mods.md`, `manifest/mods.json` and self-contained `manifest/mods.html` (with search, a Warnings only filter and clickable website links) describe the mod folders and their metadata. Mod files themselves are not copied. |
 | Orphaned entries | Adds folder names referenced by Penumbra collections that are missing from the mods folder to the manifest. This option is available when Mod manifest is selected. |
 | Penumbra state | Copies `pluginConfigs/Penumbra.json` and files under `pluginConfigs/Penumbra` from the XIVLauncher folder when present. |
 | JustBackup archive | Copies the newest `.zip` or `.7z` found in the configured backup folder or a folder listed in `JustBackup.json`. |
@@ -58,7 +58,7 @@ Use **Compare / Restore** in the main action row to compare any backup ZIP with 
 1. If you copied or moved the ZIP, check it first with **Verify** in **Recent backups**. For Penumbra and Dalamud, use **Compare / Restore** directly (encrypted backups can be restored with the password without decrypting a copy first). For manual restoration, extract the ZIP (or a decrypted copy) and open its `RESTORE.md` for the component-specific instructions.
 2. Close FFXIV and XIVLauncher before replacing their configuration files. Keep a copy of existing settings if you may need them later; guided restore's snapshot under the data folder's `snapshots` folder is also available for manual recovery.
 3. For a JustBackup archive, follow the linked JustBackup restore instructions. Restore Penumbra and Dalamud files to the locations described in `RESTORE.md`.
-4. If rebuilding the mod folder, use `manifest/mods.html`, `manifest/mods.md` or `manifest/mods.json` to find the mods and their exact folder names. `manifest/mods.html` opens offline in a browser and links safe website URLs. Penumbra collection settings refer to those names.
+4. If rebuilding the mod folder, use `manifest/mods.html`, `manifest/mods.md` or `manifest/mods.json` to find the mods and their exact folder names. `manifest/mods.html` opens offline in a browser with search, a Warnings only filter and safe clickable website links. Penumbra collection settings refer to those names.
 
 ## Common questions
 
