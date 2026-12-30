@@ -14,6 +14,8 @@ internal static class Program
             ("Download completes and reports progress", UpdateCheckerTests.DownloadCompletesAndReportsProgress),
             ("Canceled download removes partial file", UpdateCheckerTests.CanceledDownloadRemovesPartialFile),
             ("Download failures preserve existing files", UpdateCheckerTests.DownloadFailuresPreserveExistingFiles),
+            ("Null and blank config paths use defaults", ConfigTests.NullAndBlankPathsUseDefaults),
+            ("Invalid data dir is a usage error", ConfigTests.InvalidDataDirIsUsageError),
             ("Fresh config defaults to system", ConfigTests.FreshConfigDefaultsToSystem),
             ("Legacy config defaults to system", ConfigTests.LegacyConfigDefaultsToSystem),
             ("Invalid theme defaults to system", ConfigTests.InvalidThemeDefaultsToSystem),
@@ -33,6 +35,7 @@ internal static class Program
             ("Report formatting is culture independent", RenderingTests.ReportFormattingIsCultureIndependent),
             ("JustBackup selects newest and honors override", DiscoveryTests.LatestAndOverride),
             ("JustBackup uses configured fallback without changing settings", DiscoveryTests.ConfiguredArchiveFallback),
+            ("Blank launcher skips relative JustBackup settings", DiscoveryTests.BlankLauncherSkipsRelativeJustBackupSettings),
             ("Preflight creates output and rejects failures", DiscoveryTests.OutputPreflight),
             ("ZIP skips unopened optional files and reports actual entries", BackupTests.OptionalSource),
             ("ZIP aborts on midstream and verification failures", BackupTests.FailureCleanup),
@@ -46,6 +49,7 @@ internal static class Program
             ("Midstream cancellation removes partial output", BackupTests.MidstreamCancellation),
             ("Collision during verification retries with the correct report name", BackupTests.CollisionDuringVerification),
             ("ZIP and log names are culture independent", BackupTests.ZipAndLogNamesAreCultureIndependent),
+            ("Blank launcher avoids relative Dalamud config reads", BackupTests.BlankLauncherDoesNotReadRelativeDalamudConfig),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

@@ -14,21 +14,25 @@ public static class JustBackupFinder
         }
         else
         {
-            List<string> dirs = [config.JustBackupDir];
-            var settings = Path.Combine(config.XIVLauncherDir, "pluginConfigs", "JustBackup.json");
-            if (File.Exists(settings))
+            List<string> dirs = [];
+            if (!string.IsNullOrWhiteSpace(config.JustBackupDir)) dirs.Add(config.JustBackupDir);
+            if (!string.IsNullOrWhiteSpace(config.XIVLauncherDir))
             {
-                try
+                var settings = Path.Combine(config.XIVLauncherDir, "pluginConfigs", "JustBackup.json");
+                if (File.Exists(settings))
                 {
-                    using var json = JsonDocument.Parse(File.ReadAllText(settings));
-                    foreach (var key in new[] { "BackupDirectory", "BackupPath", "OutputDirectory", "Folder", "Path" })
+                    try
                     {
-                        var dir = JsonFields.Text(json.RootElement, key);
-                        if (!string.IsNullOrWhiteSpace(dir) && !dirs.Contains(dir, StringComparer.OrdinalIgnoreCase)) dirs.Add(dir);
+                        using var json = JsonDocument.Parse(File.ReadAllText(settings));
+                        foreach (var key in new[] { "BackupDirectory", "BackupPath", "OutputDirectory", "Folder", "Path" })
+                        {
+                            var dir = JsonFields.Text(json.RootElement, key);
+                            if (!string.IsNullOrWhiteSpace(dir) && !dirs.Contains(dir, StringComparer.OrdinalIgnoreCase)) dirs.Add(dir);
+                        }
                     }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+                    { warn($"Cannot read {settings}: {ex.Message}"); }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-                { warn($"Cannot read {settings}: {ex.Message}"); }
             }
             List<FileInfo> candidates = [];
             foreach (var dir in dirs.Where(Directory.Exists))

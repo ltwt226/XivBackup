@@ -182,6 +182,28 @@ internal static class BackupTests
         finally { CultureInfo.CurrentCulture = old; }
     }
 
+    public static async Task BlankLauncherDoesNotReadRelativeDalamudConfig()
+    {
+        using var temp = new TempDirectory();
+        var cwd = Directory.CreateDirectory(Path.Combine(temp.Path, "cwd")).FullName;
+        File.WriteAllText(Path.Combine(cwd, "dalamudConfig.json"), "{}");
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ModsDir = Path.Combine(temp.Path, "missing-mods");
+        config.XIVLauncherDir = "";
+        config.JustBackupDir = Path.Combine(temp.Path, "missing-jb");
+        config.IncludeMods = config.IncludePenumbra = config.IncludeJustBackup = false;
+        config.IncludeDalamud = true;
+        var old = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = cwd;
+            var result = await new BackupService().RunAsync(config, null, null, default);
+            Assert.Equal(2, result.ExitCode);
+            Assert.True(result.ZipPath == null);
+        }
+        finally { Environment.CurrentDirectory = old; }
+    }
+
     sealed class CollidingVerifier(string path) : IZipVerifier
     {
         public int Calls { get; private set; }

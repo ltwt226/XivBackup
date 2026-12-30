@@ -53,7 +53,7 @@ public sealed class BackupService
                 Text("manifest/mods.md", ManifestRenderer.Markdown(inventory, generated, config.IncludeOrphans));
                 Text("manifest/mods.json", ManifestRenderer.Json(inventory, generated, config.IncludeOrphans));
             }
-            if (config.IncludeDalamud)
+            if (config.IncludeDalamud && !string.IsNullOrWhiteSpace(config.XIVLauncherDir))
             {
                 var dalamud = Path.Combine(config.XIVLauncherDir, "dalamudConfig.json");
                 if (File.Exists(dalamud)) items.Add(new("dalamud/dalamudConfig.json", dalamud));

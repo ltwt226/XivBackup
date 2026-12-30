@@ -65,6 +65,26 @@ internal static class DiscoveryTests
         return Task.CompletedTask;
     }
 
+    public static Task BlankLauncherSkipsRelativeJustBackupSettings()
+    {
+        using var temp = new TempDirectory();
+        var cwd = Directory.CreateDirectory(Path.Combine(temp.Path, "cwd")).FullName;
+        var archives = Directory.CreateDirectory(Path.Combine(temp.Path, "archives")).FullName;
+        File.WriteAllText(Path.Combine(archives, "backup.zip"), "abc");
+        var plugins = Directory.CreateDirectory(Path.Combine(cwd, "pluginConfigs")).FullName;
+        File.WriteAllText(Path.Combine(plugins, "JustBackup.json"), JsonSerializer.Serialize(new { BackupDirectory = archives }));
+        var config = BackupConfig.Defaults(temp.Path);
+        config.XIVLauncherDir = ""; config.JustBackupDir = Path.Combine(temp.Path, "missing-jb");
+        var old = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = cwd;
+            Assert.True(JustBackupFinder.Find(config, null, DateTime.Now, _ => { }) is null);
+        }
+        finally { Environment.CurrentDirectory = old; }
+        return Task.CompletedTask;
+    }
+
     sealed class Probe : IPreflightProbe
     {
         public bool Exists, Created, Probed, FailCreate;
