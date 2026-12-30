@@ -74,7 +74,7 @@ internal sealed class RoundedSurface : Panel
         var rect = new Rectangle(0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
         using var shape = UiDrawing.Rounded(rect, UiDrawing.Scale(this, CornerRadius));
         using var fill = new SolidBrush(FillColor);
-        using var edge = new Pen(Highlighted ? ForeColor : EdgeColor, Highlighted ? 2 : 1);
+        using var edge = new Pen(Highlighted ? ForeColor : EdgeColor, UiDrawing.Scale(this, Highlighted ? 2 : 1));
         e.Graphics.FillPath(fill, shape);
         e.Graphics.DrawPath(edge, shape);
     }
@@ -154,7 +154,8 @@ internal sealed class OptionCheckBox : CheckBox
         TextRenderer.DrawText(g, Detail, detailFont, detail, p["Muted"], TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         if (Focused && ShowFocusCues)
         {
-            using var focus = UiDrawing.Rounded(new(1, 1, Width - 3, Height - 3), s(8));
+            int margin = s(1);
+            using var focus = UiDrawing.Rounded(new(margin, margin, Width - margin * 2 - 1, Height - margin * 2 - 1), s(8));
             using var pen = new Pen(p["Accent"], s(1));
             g.DrawPath(pen, focus);
         }

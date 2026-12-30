@@ -58,6 +58,10 @@ The update checker requests the latest stable release from the public GitHub rep
 
 For simulated Windows UI checks, run `dotnet run --project tests/XivBackup.UiSmoke` and choose a scenario. You can also pass a scenario after `--`, such as `-- slow`. The launcher uses temporary synthetic inputs and a fake installer launcher. The `backup` scenario delays ZIP verification for 15 seconds to make the active-backup state visible.
 
+## Display scaling
+
+The app uses Per-Monitor V2 DPI awareness through `ApplicationHighDpiMode` in `src/XivBackup.App/XivBackup.App.csproj`. Custom-drawn controls size pens, corner radii and hit areas from `DeviceDpi` with `UiDrawing.Scale`; new drawing code should do the same so it stays sharp when the window moves between displays with different scaling. The UI smoke launcher uses the same DPI mode.
+
 ## Project layout
 
 - `src/XivBackup.App` contains the WinForms interface, themes, icons and publish profile.
