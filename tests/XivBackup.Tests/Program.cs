@@ -182,6 +182,8 @@ internal static class Program
             ("Manifest extraction encrypted needs correct password", BackupExtractionTests.ManifestExtractionEncryptedNeedsCorrectPassword),
             ("Manifest extraction missing entry and corrupt archive fail cleanly", BackupExtractionTests.ManifestExtractionMissingEntryAndCorruptArchiveFailCleanly),
             ("Manifest extraction cancellation and failure cleanup", BackupExtractionTests.ManifestExtractionCancellationAndFailureCleanup),
+            ("View manifest button configured and fits at zoom and minimum size", ViewManifestUiTests.ViewManifestButtonConfiguredAndFitsAtZoomAndMinimumSize),
+            ("View manifest enablement follows selection and busy state", ViewManifestUiTests.ViewManifestEnablementFollowsSelectionAndBusyState),
             ("History list hover hit testing", AppPresentationTests.HistoryListHoverHitTesting),
             ("Cancel verification restores previous status", AppPresentationTests.CancelVerificationRestoresPreviousStatus),
             ("History scan enables actions after completion", AppPresentationTests.HistoryScanEnablesActionsAfterCompletion),

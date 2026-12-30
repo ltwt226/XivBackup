@@ -650,7 +650,7 @@ internal sealed partial class MainForm : Form
     };
     async Task RunBackup()
     {
-        if (active is not null || installFlow || closing) return;
+        if (active is not null || installFlow || closing || manifestBusy) return;
         string? backupPassword = null;
         if (encryptBackup.Checked)
         {
@@ -730,7 +730,7 @@ internal sealed partial class MainForm : Form
 
     internal void ShowCompareRestoreDialog(string? initialBackupPath = null)
     {
-        if (active is not null || installFlow || closing) return;
+        if (active is not null || installFlow || closing || manifestBusy) return;
         string? initial = initialBackupPath ?? (recentBackupsMode ? backupList.SelectedPath : null);
         using var dialog = new CompareRestoreDialog(palette, fonts, ZoomFactor, mods.Text.Trim(), launcher.Text.Trim(),
             output.Text.Trim(), dataDir, initial);
