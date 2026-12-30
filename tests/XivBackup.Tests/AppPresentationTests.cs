@@ -59,7 +59,7 @@ internal static class AppPresentationTests
         };
         var uiPairs = new[] {
             ("Accent","Background"), ("Accent","Surface"), ("Accent","Input"),
-            ("BorderStrong","Surface"), ("BorderStrong","Input")
+            ("BorderStrong","Background"), ("BorderStrong","Surface"), ("BorderStrong","Input"), ("BorderStrong","Hover")
         };
         foreach (var theme in new[] { "Light", "Dark" })
         {
@@ -68,6 +68,106 @@ internal static class AppPresentationTests
             foreach (var (fg, bg) in uiPairs) Assert.True(Contrast(p[fg], p[bg]) >= 3.0);
         }
         return Task.CompletedTask;
+    }
+
+    public static Task ThemeButtonNonPrimaryOutlinedAtRest()
+    {
+        foreach (var theme in new[] { "Light", "Dark" })
+        {
+            var p = ThemePalette.For(theme);
+            foreach (var tag in new[] { "", "secondary" })
+            {
+                using var host = new Panel { BackColor = p["Background"] };
+                var button = new ThemeButton { Text = "Browse", Tag = tag, Size = new Size(120, 36) };
+                host.Controls.Add(button);
+                button.ApplyPalette(p);
+                using var bitmap = new Bitmap(button.Width, button.Height);
+                using var graphics = Graphics.FromImage(bitmap);
+                var args = new PaintEventArgs(graphics, new Rectangle(Point.Empty, button.Size));
+                typeof(ThemeButton).GetMethod("OnPaint", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(button, [args]);
+                Color interior = bitmap.GetPixel(8, button.Height / 2);
+                Assert.Equal(p["Surface"].ToArgb(), interior.ToArgb());
+                Color edge = bitmap.GetPixel(0, button.Height / 2);
+                Assert.True(edge.ToArgb() != p["Background"].ToArgb() && edge.ToArgb() != p["Surface"].ToArgb());
+            }
+        }
+        return Task.CompletedTask;
+    }
+
+    public static Task OptionCheckBoxIndentedChildAlignsWithParentLabel()
+    {
+        foreach (var theme in new[] { "Light", "Dark" })
+        {
+            var p = ThemePalette.For(theme);
+            using var box = new OptionCheckBox { Indented = true, Size = new Size(320, 90) };
+            box.ApplyPalette(p);
+            int s(int n) => UiDrawing.Scale(box, n);
+            int oldIndentSlot = s(8) + s(12) + s(1);
+            int expectedLeft = s(8) + s(18) + s(10);
+            using var bitmap = RenderControl(box);
+            Assert.Equal(p["Surface"].ToArgb(), bitmap.GetPixel(oldIndentSlot, box.Height / 2).ToArgb());
+            Assert.True(bitmap.GetPixel(expectedLeft, box.Height / 2).ToArgb() != p["Surface"].ToArgb());
+        }
+        return Task.CompletedTask;
+    }
+
+    public static Task MainFormConnectsOrphanedEntriesToModManifest()
+    {
+        foreach (var theme in new[] { "Light", "Dark" })
+        {
+            var p = ThemePalette.For(theme);
+            using var temp = new TempDirectory();
+            var config = BackupConfig.Defaults(temp.Path);
+            config.Theme = theme;
+            using var form = new MainForm(config, new BackupService(), temp.Path,
+                null, new Version(1, 0, 0, 0), _ => true, () => false);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var mods = (OptionCheckBox)typeof(MainForm).GetField("includeMods", flags)!.GetValue(form)!;
+            var orphans = (OptionCheckBox)typeof(MainForm).GetField("includeOrphans", flags)!.GetValue(form)!;
+            mods.Dock = DockStyle.None; orphans.Dock = DockStyle.None;
+            mods.Size = new Size(320, 90); orphans.Size = new Size(320, 90);
+            int s(int n) => UiDrawing.Scale(mods, n);
+            int size = s(18), cx = s(8) + size / 2;
+            int top = (mods.Height - size) / 2, cy = top + size / 2;
+            int branchX = s(8) + size + s(10) - s(6);
+            using var parentBitmap = RenderControl(mods);
+            using var childBitmap = RenderControl(orphans);
+            Assert.True(parentBitmap.GetPixel(cx, mods.Height - 2).ToArgb() != p["Surface"].ToArgb());
+            Assert.True(childBitmap.GetPixel(cx, 1).ToArgb() != p["Surface"].ToArgb());
+            Color branch = childBitmap.GetPixel(branchX, cy);
+            Assert.True(branch.ToArgb() != p["Surface"].ToArgb() && branch.ToArgb() != p["Input"].ToArgb());
+        }
+        return Task.CompletedTask;
+    }
+
+    public static Task MainFormUsesBrandMarkWindowIcon()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        Assert.True(form.Icon is not null);
+        using var bitmap = form.Icon!.ToBitmap();
+        var palette = ThemePalette.For("Dark");
+        int top = Math.Max(1, bitmap.Height / 10);
+        Assert.Equal(palette["Accent"].ToArgb(), bitmap.GetPixel(bitmap.Width / 2, top).ToArgb());
+        bool ink = false;
+        for (int y = 0; y < bitmap.Height && !ink; y++)
+            for (int x = 0; x < bitmap.Width && !ink; x++)
+            {
+                var pixel = bitmap.GetPixel(x, y);
+                ink = pixel.R < 100 && pixel.G < 100 && pixel.B < 100;
+            }
+        Assert.True(ink);
+        return Task.CompletedTask;
+    }
+
+    static Bitmap RenderControl(Control control)
+    {
+        var bitmap = new Bitmap(control.Width, control.Height);
+        using var graphics = Graphics.FromImage(bitmap);
+        var args = new PaintEventArgs(graphics, new Rectangle(Point.Empty, control.Size));
+        control.GetType().GetMethod("OnPaint", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(control, [args]);
+        return bitmap;
     }
 
     public static Task UiFontsChooseInstalledFamiliesWithFallbacks()

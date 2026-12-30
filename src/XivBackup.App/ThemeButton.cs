@@ -30,27 +30,20 @@ internal sealed class ThemeButton : Button
     {
         if (palette is not { } p || Width < 4 || Height < 4) return;
         string tag = Tag as string ?? "";
-        string variant = tag == "primary" ? "primary" : tag == "secondary" ? "secondary" : "ghost";
-        bool primary = variant == "primary";
-        bool secondary = variant == "secondary";
+        bool primary = tag == "primary";
         bool active = hovered || pressed;
         Color text = !Enabled ? p["DisabledText"] : primary ? p["PrimaryText"] : p["Ink"];
-        Color? fill = primary
+        Color fill = primary
             ? (!Enabled ? p["DisabledBack"] : active ? p["PrimaryHover"] : p["Accent"])
-            : secondary
-                ? (!Enabled ? p["DisabledBack"] : active ? p["Hover"] : p["Surface"])
-                : (Enabled && active ? p["Hover"] : null);
-        Color? edge = secondary ? (Enabled ? p["BorderStrong"] : p["DisabledText"]) : null;
+            : (!Enabled ? p["DisabledBack"] : active ? p["Hover"] : p["Surface"]);
+        Color? edge = primary ? null : (Enabled ? p["BorderStrong"] : p["Border"]);
 
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), UiDrawing.Scale(this, 4));
-        if (fill is { } fillColor)
-        {
-            using var brush = new SolidBrush(fillColor);
-            g.FillPath(brush, shape);
-        }
+        using var brush = new SolidBrush(fill);
+        g.FillPath(brush, shape);
         if (edge is { } edgeColor)
         {
             using var border = new Pen(edgeColor, UiDrawing.Scale(this, 1));

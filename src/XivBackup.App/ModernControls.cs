@@ -113,6 +113,8 @@ internal sealed class OptionCheckBox : CheckBox
 {
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal string Detail { get; set; } = "";
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal bool Indented { get; init; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal bool ConnectorBelow { get; init; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] internal bool ConnectorFromAbove { get; init; }
     ThemePalette? palette;
     bool hovered;
     public OptionCheckBox()
@@ -135,13 +137,28 @@ internal sealed class OptionCheckBox : CheckBox
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(p["Surface"]);
         int s(int n) => UiDrawing.Scale(this, n);
+        int size = s(18), gap = s(10), baseLeft = s(8);
+        int left = baseLeft + (Indented ? size + gap : 0), top = (Height - size) / 2;
         if (hovered && Enabled)
         {
             using var hover = new SolidBrush(p["Hover"]);
             using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), s(4));
             g.FillPath(hover, shape);
         }
-        int left = s(8) + (Indented ? s(12) : 0), size = s(18), top = (Height - size) / 2;
+        if (ConnectorBelow || ConnectorFromAbove)
+        {
+            int centerX = baseLeft + size / 2, centerY = top + size / 2, radius = s(6);
+            using var pen = new Pen(p["BorderStrong"], s(1)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            if (ConnectorBelow) g.DrawLine(pen, centerX, top + size, centerX, Height);
+            if (ConnectorFromAbove)
+            {
+                using var path = new GraphicsPath();
+                path.AddLine(centerX, 0, centerX, centerY - radius);
+                path.AddArc(centerX, centerY - radius * 2, radius * 2, radius * 2, 180, -90);
+                path.AddLine(centerX + radius, centerY, left, centerY);
+                g.DrawPath(pen, path);
+            }
+        }
         Color boxFill, boxEdge, checkColor;
         if (!Enabled) { boxFill = p["DisabledBack"]; boxEdge = p["DisabledText"]; checkColor = p["DisabledText"]; }
         else if (Checked) { boxFill = p["Accent"]; boxEdge = p["Accent"]; checkColor = p["PrimaryText"]; }
@@ -155,7 +172,7 @@ internal sealed class OptionCheckBox : CheckBox
             using var check = new Pen(checkColor, s(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             g.DrawLines(check, [new PointF(left + s(4), top + s(9)), new(left + s(7), top + s(13)), new(left + s(14), top + s(6))]);
         }
-        int textLeft = left + size + s(10);
+        int textLeft = left + size + gap;
         var title = new Rectangle(textLeft, 0, Math.Max(0, Width - textLeft - s(4)), Height / 2 + s(3));
         var detail = new Rectangle(textLeft, title.Bottom - s(2), title.Width, Height - title.Bottom + s(2));
         TextRenderer.DrawText(g, Text, Font, title, Enabled ? p["Ink"] : p["DisabledText"], TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
