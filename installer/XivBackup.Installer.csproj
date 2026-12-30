@@ -4,7 +4,7 @@
     <EnableDefaultItems>false</EnableDefaultItems>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Tools.InnoSetup" Version="6.7.0" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="Tools.InnoSetup" Version="7.1.1" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
   </ItemGroup>
   <Target Name="BuildInstaller">
     <PropertyGroup>
