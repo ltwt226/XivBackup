@@ -26,7 +26,7 @@ internal static class BackupTests
         var result = await new BackupService().RunAsync(cfg, null, null, default);
         Assert.True(result.ExitCode != 2 && result.ZipPath != null);
         using var zip = ZipFile.OpenRead(result.ZipPath!);
-        Assert.True(zip.GetEntry("manifest/mods.json") != null && zip.GetEntry("RESTORE.md") != null);
+        Assert.True(zip.GetEntry("manifest/mods.json") != null && zip.GetEntry(BackupFormat.ModsHtmlEntry) != null && zip.GetEntry("RESTORE.md") != null);
         using var reader = new StreamReader(zip.GetEntry("manifest/backup-report.txt")!.Open());
         var reportText = await reader.ReadToEndAsync();
         Assert.True(reportText.Contains("Dalamud config included: True"));

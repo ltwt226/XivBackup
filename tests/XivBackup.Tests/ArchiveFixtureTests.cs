@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using XivBackup.Core;
 
 namespace XivBackup.Tests;
@@ -53,13 +54,13 @@ internal static class ArchiveFixtureTests
         var result = await new BackupService(new QuietProbe()).RunAsync(config, null, null, default);
         if (result.ZipPath == null) throw new Exception(result.SummaryMessage);
         using var zip = ZipFile.OpenRead(result.ZipPath);
-        string[] names = ["manifest/mods.json", "manifest/mods.md", "manifest/backup-report.txt", "manifest/checksums.json", "RESTORE.md",
+        string[] names = ["manifest/mods.json", "manifest/mods.md", "manifest/mods.html", "manifest/backup-report.txt", "manifest/checksums.json", "RESTORE.md",
             "penumbra/Penumbra.json", "penumbra/Penumbra/collections/default.json", "dalamud/dalamudConfig.json", "justbackup/fixture.zip"];
         Assert.Equal(string.Join("|", names.Order(StringComparer.Ordinal)),
             string.Join("|", zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal)));
         Assert.True(ChecksumManifest.TryParse(await Read(zip, "manifest/checksums.json"), out var checksums, out _));
         Assert.Equal("RESTORE.md|dalamud/dalamudConfig.json|justbackup/fixture.zip|manifest/backup-report.txt|" +
-            "manifest/mods.json|manifest/mods.md|penumbra/Penumbra.json|penumbra/Penumbra/collections/default.json",
+            "manifest/mods.html|manifest/mods.json|manifest/mods.md|penumbra/Penumbra.json|penumbra/Penumbra/collections/default.json",
             string.Join("|", checksums.Select(c => c.Name).Order(StringComparer.Ordinal)));
         foreach (var checksum in checksums)
         {
@@ -75,6 +76,9 @@ internal static class ArchiveFixtureTests
         Assert.True(JsonNode.DeepEquals(expectedJson, actualJson));
         static string Markdown(string text) => string.Join("\n", Normalize(text).Split('\n').Where(l => !l.StartsWith("- **Generated:**")));
         Assert.Equal(Markdown(Expected("mods.md")), Markdown(await Read(zip, "manifest/mods.md")));
+        static string Html(string text) => Regex.Replace(Normalize(text),
+            @"(<dt>Generated</dt><dd>)[^<]*(</dd>)", "$1<generated>$2");
+        Assert.Equal(Html(Expected("mods.html")), Html(await Read(zip, "manifest/mods.html")));
         Assert.Equal(Normalize(Expected("RESTORE.md")), Normalize(await Read(zip, "RESTORE.md")));
         Assert.Equal(Normalize(Expected("backup-report.txt")), ReportFields(await Read(zip, "manifest/backup-report.txt"), temp.Path));
         foreach (var (entry, path) in new[]

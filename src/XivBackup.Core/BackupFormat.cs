@@ -10,6 +10,7 @@ public static class BackupFormat
     public const string EncryptedPayloadEntry = "payload.enc";
     public const string ReportEntry = "manifest/backup-report.txt";
     public const string ChecksumsEntry = "manifest/checksums.json";
+    public const string ModsHtmlEntry = "manifest/mods.html";
     public const string ChecksumAlgorithm = "SHA-256";
     public const int ChecksumSchemaVersion = 1;
 }
