@@ -12,6 +12,8 @@ Candidate features discussed on 2026-12-30. Each entry is an idea, not an approv
 
 ## 2. Compare current state to a backup and guided restore
 
+**Status:** Implemented — see [the design](superpowers/specs/2026-12-30-compare-restore-design.md).
+
 **What:** Pick a previous backup and compare it to the current mods/Penumbra state: added/removed/renamed mod folders, collection/priority/enabled changes, metadata changes. Optionally add a guided restore wizard that copies Penumbra and Dalamud files back from the backup, taking a safety snapshot of the current state first.
 
 **Why / current state:** `RESTORE.md` is currently manual copy instructions. `manifest/mods.json` already contains mods, collections and metadata, and `PenumbraReader`/`ModInventory` can rebuild the current inventory for diffing.

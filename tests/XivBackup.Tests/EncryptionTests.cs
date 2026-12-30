@@ -498,7 +498,8 @@ internal static class EncryptionTests
             Assert.Equal(payload.Length, payload.CompressedLength);
             string restore = ReadText(outer, "RESTORE.md");
             Assert.True(restore.Contains("This backup is encrypted", StringComparison.Ordinal));
-            Assert.True(restore.Contains("## 5. Verify a backup", StringComparison.Ordinal));
+            Assert.True(restore.Contains("## 1. Guided restore (Penumbra and Dalamud)", StringComparison.Ordinal));
+            Assert.True(restore.Contains("## 6. Verify a backup", StringComparison.Ordinal));
             string header = ReadText(outer, "manifest/encryption.json");
             Assert.True(BackupEncryptionHeaderCodec.TryParse(header, out var parsed, out _));
             Assert.Equal(1000, parsed!.Iterations);

@@ -80,6 +80,19 @@ Run `dotnet run --project tests/XivBackup.UiSmoke -- history` (or run the app wi
 - [ ] Start a backup while verification is in flight: verification is cancelled without stale status or row results, the panel switches to Activity log, and returning to Recent backups during the run disables Verify/Delete/Clean up until it finishes. Refresh or switch modes during verification and confirm stale results are ignored.
 - [ ] Navigate the header and history controls with Tab and arrow keys; confirm visible focus cues, accessible names, polite status announcements for verify/delete/cleanup, and contrast in both themes.
 
+## Compare and restore
+
+Run `dotnet run --project tests/XivBackup.UiSmoke -- restore` (synthetic temp data only) and also run a normal synthetic scenario to check the main action row.
+
+- [ ] In both themes at normal size, minimum window size and 150% zoom, confirm the secondary **Compare / Restore** button sits next to **Create Backup**, keeps its full label, and is disabled while a backup or update install is active.
+- [ ] In `restore`, confirm the modal dialog is themed and scaled with the app zoom, the synthetic backup ZIP path is prefilled, tab order and accessible names are clear, **Restore** starts disabled, and Compare/Browse/Close have visible focus cues.
+- [ ] Select **Compare**: confirm the result area shows warnings (if any), summary counts, added/removed/renamed folders (with possible renames labelled), metadata and collection enabled/priority changes, and restore contents/availability. Confirm no-difference and missing-`manifest/mods.json` states read clearly.
+- [ ] Try a missing ZIP path (clear error, no crash), an encrypted backup in both themes (password prompt; wrong password retries with inline error; cancel returns without changes), and an invalid/corrupt archive (non-retryable failure message, Restore disabled).
+- [ ] With a valid backup and XIVLauncher closed, select **Restore** and confirm the confirmation dialog names the backup, target folder, components and snapshot root, warns about overwriting/adding only and not restoring mods/JustBackup, and defaults to No. Canceling leaves files untouched.
+- [ ] Confirm restore while FFXIV/XIVLauncher is running is blocked with a clear message before confirmation; confirm restore refuses an unsafe archive entry or a symlink/junction target path with a clear message.
+- [ ] Confirm a successful restore updates `pluginConfigs\Penumbra.json`, `pluginConfigs\Penumbra\...` and/or `dalamudConfig.json` inside the temp launcher folder, preserves extra current files, creates `snapshots\restore-<timestamp>` with copied files and `snapshot.json`, and shows the snapshot path in the result. Confirm no `.xivbackup-restore-*.tmp` files remain.
+- [ ] Cancel a restore or force a write failure (for example a locked target on a synthetic temp file in a manual check) and confirm rollback restores overwritten files, removes newly added files, reports complete/incomplete rollback with the snapshot path, and still cleans temps.
+
 ## Encrypted backups
 
 Run `dotnet run --project tests/XivBackup.UiSmoke -- encrypted` (synthetic password `xivbackup-smoke-pass` for the pre-created backup) and also test a normal synthetic workspace with a temporary `--data-dir`. Never use live FFXIV/mod folders.
