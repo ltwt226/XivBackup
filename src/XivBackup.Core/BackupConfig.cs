@@ -14,6 +14,7 @@ public sealed class BackupConfig
     public string Theme { get; set; } = "System";
     [JsonConverter(typeof(ZoomPercentJsonConverter))]
     public int ZoomPercent { get; set; } = 100;
+    public int KeepLastBackups { get; set; }
     public bool IncludeMods { get; set; } = true;
     public bool IncludePenumbra { get; set; } = true;
     public bool IncludeOrphans { get; set; }
@@ -33,6 +34,8 @@ public sealed class BackupConfig
     public static IReadOnlyList<int> ZoomPresets { get; } = [80, 90, 100, 125, 150];
 
     public static int NormalizeZoomPercent(int percent) => ZoomPresets.Contains(percent) ? percent : 100;
+
+    public static int NormalizeKeepLastBackups(int value) => Math.Max(0, value);
 
     sealed class ZoomPercentJsonConverter : JsonConverter<int>
     {

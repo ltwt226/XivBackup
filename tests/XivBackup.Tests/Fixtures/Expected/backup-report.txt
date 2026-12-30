@@ -2,6 +2,7 @@ XivBackup Report
 ================
 Mods folder: <fixture>\mods
 XIVLauncher folder: <fixture>\launcher
+Checksum manifest: manifest/checksums.json (SHA-256)
 Total mod folders scanned: 1
 Mod metadata warnings: 0
 Orphaned Penumbra entries: 1
@@ -20,4 +21,4 @@ Warnings (0):
 Errors (0):
   (none)
 
-Note: Post-write .zip payload verification results are recorded in the run log.
+Note: Re-verify this backup against manifest/checksums.json. Post-write .zip payload verification results are recorded in the run log.

@@ -22,7 +22,7 @@ public sealed class ZipVerifier : IZipVerifier
             token.ThrowIfCancellationRequested();
             var entry = zip.GetEntry(digest.Name) ?? throw new IOException($"Missing ZIP entry: {digest.Name}");
             await using var stream = entry.Open();
-            var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
+            var hash = await ZipHashing.Sha256Async(stream, token);
             if (entry.Length != digest.Length || hash != digest.Sha256) throw new IOException($"ZIP verification failed: {digest.Name}");
         }
     }
@@ -73,7 +73,7 @@ public sealed class VerifiedZipWriter
                     { warnings.Add($"Skipped {item.EntryName}: {ex.Message}"); continue; }
                     await using (input)
                     {
-                        if (!names.Add(item.EntryName) || item.EntryName == "manifest/backup-report.txt")
+                        if (!names.Add(item.EntryName) || item.EntryName is BackupFormat.ReportEntry or BackupFormat.ChecksumsEntry)
                             throw new IOException($"Duplicate ZIP entry: {item.EntryName}");
                         digests.Add(await WriteEntry(zip, item, input, token));
                     }
@@ -82,13 +82,16 @@ public sealed class VerifiedZipWriter
                 var summary = new ArchiveWriteSummary(digests.Select(d => d.Name).ToArray(), warnings.ToArray(),
                     digests.ToArray(), Path.GetFileName(candidate));
                 await using var report = new MemoryStream(Encoding.UTF8.GetBytes(reportFactory(summary)), false);
-                digests.Add(await WriteEntry(zip, new("manifest/backup-report.txt"), report, token));
+                digests.Add(await WriteEntry(zip, new(BackupFormat.ReportEntry), report, token));
+                var manifestBytes = Encoding.UTF8.GetBytes(ChecksumManifest.Render(digests));
+                await using var manifest = new MemoryStream(manifestBytes, false);
+                digests.Add(await WriteEntry(zip, new(BackupFormat.ChecksumsEntry), manifest, token));
             }
             await verifier.VerifyAsync(tmp, digests, token);
             token.ThrowIfCancellationRequested();
             try { File.Move(tmp, candidate, false); }
             catch (IOException) when (File.Exists(candidate)) { return null; }
-            var payload = digests.Where(d => d.Name != "manifest/backup-report.txt").ToArray();
+            var payload = digests.Where(d => d.Name is not (BackupFormat.ReportEntry or BackupFormat.ChecksumsEntry)).ToArray();
             return new(candidate, new(payload.Select(d => d.Name).ToArray(), warnings.ToArray(), payload, Path.GetFileName(candidate)));
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }

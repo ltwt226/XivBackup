@@ -63,3 +63,16 @@ Run `dotnet run --project tests/XivBackup.UiSmoke -- zoom` and use a temporary `
 - [x] On a 125% display, confirm the fixed header, Browse, Open Output and Create Backup controls keep their full labels without clipping.
 - [x] Maximize the window on a large display: the content stays in a centered column, the settings surface stops growing at its default height, and an expanded activity log grows up to its tall-window cap instead of stretching settings rows.
 - [ ] Tab through the window in both themes and confirm visible focus outlines on buttons, fields, checkboxes and the activity log.
+
+## Recent backups
+
+Run `dotnet run --project tests/XivBackup.UiSmoke -- history` (or run the app with a temporary `--data-dir` and synthetic backups).
+
+- [ ] In both themes at normal size, minimum size and 150% zoom, confirm the lower panel switches between Activity log and Recent backups, expands to show the toolbar and list, fits without clipping or overlapping, and the header buttons keep their full labels.
+- [ ] In `history`, confirm the OK, Warnings (2), Legacy warnings and Unknown/Unknown rows appear newest first; `unrelated.zip` and `notes.txt` are absent; the list shows date, size, report, checksum type and verify result; check empty and unreadable output folder states.
+- [ ] Select rows and confirm Verify, Open report, Reveal and Delete enable only with a selection and expose their accessible names/tooltips. Verify a new-format backup (Verified), the legacy backup (Legacy OK) and the corrupt backup (Failed with problem details); confirm session results remain until the file changes or a refresh drops them.
+- [ ] Confirm Open report opens the extracted report text, Reveal selects the ZIP in Explorer, and Delete asks for confirmation (canceling keeps the file; confirming removes it; a locked/missing file reports a warning and keeps the row).
+- [ ] Change Keep last between 0 and positive values and invalid text: confirm only `KeepLastBackups` is saved, unsaved path edits and `Theme: System` are preserved, invalid text reverts, and Clean up now enables only when old matching backups exist, confirms the count and reports any deletion failures.
+- [ ] Enable Keep last and run a successful backup: older matching backups are removed and logged while unrelated files remain; cancel/fail a backup and confirm no pruning; a future-dated existing backup must not delete the just-written backup.
+- [ ] Start a backup while verification is in flight: verification is cancelled without stale status or row results, the panel switches to Activity log, and returning to Recent backups during the run disables Verify/Delete/Clean up until it finishes. Refresh or switch modes during verification and confirm stale results are ignored.
+- [ ] Navigate the header and history controls with Tab and arrow keys; confirm visible focus cues, accessible names, polite status announcements for verify/delete/cleanup, and contrast in both themes.

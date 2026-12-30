@@ -54,8 +54,9 @@ For source builds and instructions on producing the installer, see the [developm
 - The theme button switches between dark and light mode and remembers your choice. Its tooltip shows the mode it will switch to. Until you choose one, XivBackup follows the Windows app theme on each launch.
 - **View** changes the whole app zoom (80%, 90%, 100%, 125% or 150%; default 100%). The button shows the current zoom, and the choice is saved immediately.
 - The activity log starts collapsed. It opens when a backup starts; use **Show**/**Hide** in its header, and **Open Log** to open the saved log file.
+- Switch the lower panel to **Recent backups** to see existing `FFXIV-Backup-*.zip` files in the output folder. Select one to **Verify**, **Open report**, **Reveal** or **Delete**; set **Keep last** backups (0 keeps all) to remove older backups after a successful run or with **Clean up now**.
 
-The ZIP includes `RESTORE.md` with restore instructions and `manifest/backup-report.txt` with the run summary. A warning means the backup was created with something to review. A failed or canceled run leaves no partial ZIP.
+The ZIP includes `RESTORE.md` with restore instructions, `manifest/backup-report.txt` with the run summary and `manifest/checksums.json` with the length and SHA-256 of every other file. **Verify** re-checks a backup later; older backups without checksums can still use a legacy ZIP CRC check. A warning means the backup was created with something to review. A failed or canceled run leaves no partial ZIP.
 
 See the [user guide](docs/user-guide.md) for what each option saves, how to restore a backup and how to interpret warnings.
 

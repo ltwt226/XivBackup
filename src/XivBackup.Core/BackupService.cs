@@ -84,6 +84,14 @@ public sealed class BackupService
             }, cancellationToken);
             foreach (var warning in result.Summary.SkippedWarnings) Warn(warning);
             log.Write("INFO", $"Verified backup: {result.Path}");
+            if (config.KeepLastBackups > 0)
+            {
+                var retention = BackupRetention.Prune(config.OutputDir, config.KeepLastBackups, [result.Path]);
+                foreach (var removed in retention.Deleted)
+                    log.Write("INFO", $"Retention: removed old backup: {removed}");
+                foreach (var failure in retention.Failures)
+                    Warn($"Retention: could not remove {failure}");
+            }
             return new(log.Warnings.Count == 0 ? "Success" : "Warnings", log.Warnings.Count == 0 ? 0 : 1,
                 result.Path, log.Path, $"Backup saved to {result.Path}", log.Warnings.Count, log.Errors.Count, watch.Elapsed.TotalSeconds);
         }
