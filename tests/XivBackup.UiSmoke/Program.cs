@@ -17,8 +17,8 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         string? scenario = args.FirstOrDefault() ?? ChooseScenario();
         if (scenario is null) return;
-        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark"))
-            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum or system-dark.");
+        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom"))
+            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark or zoom.");
         var directory = Directory.CreateTempSubdirectory("XivBackupUiSmoke-");
         try
         {
@@ -32,6 +32,7 @@ internal static class Program
             Directory.CreateDirectory(config.XIVLauncherDir);
             File.WriteAllText(Path.Combine(config.XIVLauncherDir, "dalamudConfig.json"), "{} ");
             if (scenario == "backup") config.IncludeJustBackup = false;
+            if (scenario == "zoom") config.ZoomPercent = 150;
             var service = new BackupService(writer: scenario == "backup" ? new VerifiedZipWriter(verifier: new DelayedVerifier()) : null);
             using var form = new MainForm(config, service, directory.FullName,
                 new UpdateChecker(client), new Version(1, 0, 0, 0), path =>
@@ -42,6 +43,7 @@ internal static class Program
                     return true;
                 }, isWindowsDark: () => scenario == "system-dark");
             if (scenario == "minimum") form.Size = form.MinimumSize;
+            if (scenario == "zoom") form.Size = form.MinimumSize;
             Application.Run(form);
         }
         finally { directory.Delete(recursive: true); }
@@ -62,7 +64,7 @@ internal static class Program
             StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false };
         var choices = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 16, Top = 38, Width = 308 };
-        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark"]);
+        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom"]);
         choices.SelectedIndex = 0;
         var start = new Button { Text = "Start", DialogResult = DialogResult.OK, Left = 234, Top = 80, Width = 90 };
         form.Controls.Add(new Label { Text = "Simulated release scenario", Left = 16, Top = 14, AutoSize = true });
