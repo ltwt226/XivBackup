@@ -20,6 +20,8 @@ Candidate features discussed on 2026-12-30. Each entry is an idea, not an approv
 
 ## 3. Optional backup encryption
 
+**Status:** Implemented — see [the design](superpowers/specs/2026-12-30-optional-backup-encryption-design.md).
+
 **What:** Optional password protection/encryption for the backup archive.
 
 **Why / current state:** Backups can contain plugin/account configuration and mod lists. `VerifiedZipWriter` uses `System.IO.Compression.ZipArchive`, which does not support encryption, so this needs a format or library decision.

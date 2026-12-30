@@ -51,12 +51,13 @@ For source builds and instructions on producing the installer, see the [developm
 - **JustBackup folder** is where the app looks for the newest `.zip` or `.7z`. Use **Archive override (once)** to choose a different archive. Clear the field to resume automatic discovery.
 - **Output folder** is where the finished ZIP is saved. The default is the `out` folder in the app's data directory.
 - **Orphaned entries** adds uninstalled mods still referenced by Penumbra to the manifest. It is off by default.
+- **Encrypt backup** optionally protects a backup with a password entered for that run. The password is never saved; the backup uses AES-256-GCM with PBKDF2-HMAC-SHA256. Keep the password safe: it cannot be recovered.
 - The theme button switches between dark and light mode and remembers your choice. Its tooltip shows the mode it will switch to. Until you choose one, XivBackup follows the Windows app theme on each launch.
 - **View** changes the whole app zoom (80%, 90%, 100%, 125% or 150%; default 100%). The button shows the current zoom, and the choice is saved immediately.
 - The activity log starts collapsed. It opens when a backup starts; use **Show**/**Hide** in its header, and **Open Log** to open the saved log file.
-- Switch the lower panel to **Recent backups** to see existing `FFXIV-Backup-*.zip` files in the output folder. Select one to **Verify**, **Open report**, **Reveal** or **Delete**; set **Keep last** backups (0 keeps all) to remove older backups after a successful run or with **Clean up now**.
+- Switch the lower panel to **Recent backups** to see existing `FFXIV-Backup-*.zip` files in the output folder. Select one to **Verify**, **Open report**, **Decrypt** (encrypted backups), **Reveal** or **Delete**; set **Keep last** backups (0 keeps all) to remove older backups after a successful run or with **Clean up now**. Encrypted rows show `Encrypted` and ask for the password before verifying, opening the report or saving a decrypted copy.
 
-The ZIP includes `RESTORE.md` with restore instructions, `manifest/backup-report.txt` with the run summary and `manifest/checksums.json` with the length and SHA-256 of every other file. **Verify** re-checks a backup later; older backups without checksums can still use a legacy ZIP CRC check. A warning means the backup was created with something to review. A failed or canceled run leaves no partial ZIP.
+The ZIP includes `RESTORE.md` with restore instructions, `manifest/backup-report.txt` with the run summary and `manifest/checksums.json` with the length and SHA-256 of every other file. Encrypted backups wrap the same inner ZIP in an authenticated encrypted payload while keeping `RESTORE.md` readable; use **Decrypt** to save a verified unencrypted copy for restoring. **Verify** re-checks a backup later; older backups without checksums can still use a legacy ZIP CRC check. A warning means the backup was created with something to review. A failed or canceled run leaves no partial ZIP.
 
 See the [user guide](docs/user-guide.md) for what each option saves, how to restore a backup and how to interpret warnings.
 

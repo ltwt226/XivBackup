@@ -19,8 +19,8 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         string? scenario = args.FirstOrDefault() ?? ChooseScenario();
         if (scenario is null) return;
-        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom" or "history"))
-            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark, zoom or history.");
+        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom" or "history" or "encrypted"))
+            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark, zoom, history or encrypted.");
         var directory = Directory.CreateTempSubdirectory("XivBackupUiSmoke-");
         try
         {
@@ -35,6 +35,11 @@ internal static class Program
             File.WriteAllText(Path.Combine(config.XIVLauncherDir, "dalamudConfig.json"), "{} ");
             if (scenario == "backup") config.IncludeJustBackup = false;
             if (scenario == "zoom") config.ZoomPercent = 150;
+            if (scenario == "encrypted")
+            {
+                config.EncryptBackups = true;
+                CreateEncryptedBackup(config.OutputDir, "FFXIV-Backup-2026-12-30_120000.zip");
+            }
             if (scenario == "history") CreateHistory(config.OutputDir);
             var service = new BackupService(writer: scenario == "backup" ? new VerifiedZipWriter(verifier: new DelayedVerifier()) : null);
             using var form = new MainForm(config, service, directory.FullName,
@@ -47,7 +52,7 @@ internal static class Program
                 }, isWindowsDark: () => scenario == "system-dark");
             if (scenario == "minimum") form.Size = form.MinimumSize;
             if (scenario == "zoom") form.Size = form.MinimumSize;
-            if (scenario == "history") form.Shown += (_, _) => form.ShowRecentBackups();
+            if (scenario is "history" or "encrypted") form.Shown += (_, _) => form.ShowRecentBackups();
             Application.Run(form);
         }
         finally { directory.Delete(recursive: true); }
@@ -58,9 +63,21 @@ internal static class Program
         $"Generated: {generated.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}\n" +
         $"Warnings ({warnings}):\n  (none)\nErrors ({errors}):\n  (none)\n";
 
+    const string SmokePassword = "xivbackup-smoke-pass";
+
+    static void CreateEncryptedBackup(string outputDir, string fileName)
+    {
+        Directory.CreateDirectory(outputDir);
+        new VerifiedZipWriter().WriteAsync(Path.Combine(outputDir, fileName),
+            [new("RESTORE.md", Content: Encoding.UTF8.GetBytes("# Restore"), Required: true)],
+            _ => SyntheticReport(new DateTime(2026, 12, 30, 12, 0, 0), 0, 0), default,
+            new BackupEncryption(SmokePassword)).GetAwaiter().GetResult();
+    }
+
     static void CreateHistory(string outputDir)
     {
         Directory.CreateDirectory(outputDir);
+        CreateEncryptedBackup(outputDir, "FFXIV-Backup-2026-12-30_120000.zip");
         var writer = new VerifiedZipWriter();
         writer.WriteAsync(Path.Combine(outputDir, "FFXIV-Backup-2026-12-29_091000.zip"),
             [new("RESTORE.md", Content: Encoding.UTF8.GetBytes("# Restore"), Required: true)],
@@ -97,7 +114,7 @@ internal static class Program
             StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false };
         var choices = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 16, Top = 38, Width = 308 };
-        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom", "history"]);
+        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom", "history", "encrypted"]);
         choices.SelectedIndex = 0;
         var start = new Button { Text = "Start", DialogResult = DialogResult.OK, Left = 234, Top = 80, Width = 90 };
         form.Controls.Add(new Label { Text = "Simulated release scenario", Left = 16, Top = 14, AutoSize = true });
