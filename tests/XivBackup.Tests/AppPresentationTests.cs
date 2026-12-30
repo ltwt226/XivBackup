@@ -189,6 +189,57 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task ViewZoomMenuListsPresetsAndRaisesSelection()
+    {
+        using var menu = new ViewZoomMenu(ThemePalette.For("Light"), 125);
+        string[] expected = ["80%", "90%", "100%", "125%", "150%"];
+        Assert.Equal(expected.Length, menu.Items.Count);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i], menu.Items[i]!.Text);
+            Assert.Equal($"Zoom {expected[i]}", menu.Items[i]!.AccessibleName);
+        }
+        Assert.True(((ToolStripMenuItem)menu.Items[3]!).Checked);
+        Assert.True(!((ToolStripMenuItem)menu.Items[0]!).Checked);
+        int? selected = null;
+        menu.ZoomSelected += percent => selected = percent;
+        ((ToolStripMenuItem)menu.Items[1]!).PerformClick();
+        Assert.Equal(90, selected);
+        menu.SetZoom(80);
+        Assert.True(((ToolStripMenuItem)menu.Items[0]!).Checked);
+        Assert.True(!((ToolStripMenuItem)menu.Items[3]!).Checked);
+        return Task.CompletedTask;
+    }
+
+    public static Task ViewZoomMenuAppliesPaletteAndReflectsCheckedState()
+    {
+        var dark = ThemePalette.For("Dark");
+        using var menu = new ViewZoomMenu(ThemePalette.For("Light"), 100);
+        menu.ApplyPalette(dark);
+        Assert.Equal(dark["Surface"], menu.BackColor);
+        Assert.Equal(dark["Ink"], menu.ForeColor);
+        Assert.True(((ToolStripMenuItem)menu.Items[2]!).Checked);
+        Assert.Equal("Zoom 100%", menu.Items[2]!.AccessibleName);
+        return Task.CompletedTask;
+    }
+
+    public static Task FormShowsViewZoomButtonAndUpdatesOnSelection()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        config.ZoomPercent = 150;
+        using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var button = (ThemeButton)typeof(MainForm).GetField("viewZoom", flags)!.GetValue(form)!;
+        Assert.Equal("View 150%", button.Text);
+        Assert.Equal("View zoom, 150%", button.AccessibleName);
+        form.SetZoomPercent(80);
+        Assert.Equal("View 80%", button.Text);
+        Assert.Equal("View zoom, 80%", button.AccessibleName);
+        Assert.Equal(80, ConfigStore.Load(temp.Path).ZoomPercent);
+        return Task.CompletedTask;
+    }
+
     public static Task ExpandedLogBodyFollowsHeightBudget()
     {
         Assert.Equal(144, UiLayout.ExpandedLogBodyHeight(681, false, 1.0));

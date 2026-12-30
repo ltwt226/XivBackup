@@ -23,6 +23,8 @@ internal sealed partial class MainForm : Form
     readonly OptionCheckBox includeJustBackup = new() { Text = "JustBackup archive", Detail = "Latest .zip or .7z" };
     readonly OptionCheckBox includeDalamud = new() { Text = "Dalamud settings", Detail = "dalamudConfig.json" };
     readonly ThemeButton theme = new() { Tag = "theme", Dock = DockStyle.Fill, Margin = new(0, 8, 0, 8), AccessibleName = "Switch theme" };
+    readonly ThemeButton viewZoom = new() { Dock = DockStyle.Fill, Margin = new(0, 8, 8, 8) };
+    readonly ViewZoomMenu zoomMenu;
     readonly ThemeButton run = new() { Text = "Create Backup", Tag = "primary", Icon = ButtonIcon.Backup, Dock = DockStyle.Fill };
     readonly ThemeButton openOutput = new() { Text = "Open Output", Dock = DockStyle.Fill };
     readonly ThemeButton openLog = new() { Text = "Open Log", Dock = DockStyle.Fill, Enabled = false };
@@ -60,6 +62,16 @@ internal sealed partial class MainForm : Form
         BindFont(this, UiFontRole.Body);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF((float)(96.0 / ZoomFactor), (float)(96.0 / ZoomFactor));
+        zoomMenu = new ViewZoomMenu(palette, zoomPercent);
+        zoomMenu.ZoomSelected += SetZoomPercent;
+        BindFont(zoomMenu, UiFontRole.Body);
+        BindFont(viewZoom, UiFontRole.BodyStrong);
+        zoomMenu.ApplyScale(ZoomFactor);
+        zoomMenu.Closed += (_, e) =>
+        {
+            if (!closing && e.CloseReason is ToolStripDropDownCloseReason.ItemClicked or ToolStripDropDownCloseReason.Keyboard)
+                viewZoom.Focus();
+        };
 
         shellLayout = Grid(3, 1); shellLayout.Dock = DockStyle.Fill; shellLayout.Padding = new(24, 16, 24, 16);
         shellLayout.ColumnStyles.Add(new(SizeType.Percent, 50));
@@ -78,10 +90,11 @@ internal sealed partial class MainForm : Form
         rootLayout.RowStyles.Add(new(SizeType.Percent, 100));
         shellLayout.Controls.Add(rootLayout, 1, 0);
 
-        var header = Grid(4, 1); header.Dock = DockStyle.Fill; header.TabIndex = 0;
+        var header = Grid(5, 1); header.Dock = DockStyle.Fill; header.TabIndex = 0;
         header.ColumnStyles.Add(new(SizeType.Absolute, 48));
         header.ColumnStyles.Add(new(SizeType.Percent, 100));
         header.ColumnStyles.Add(new(SizeType.Absolute, 124));
+        header.ColumnStyles.Add(new(SizeType.Absolute, 112));
         header.ColumnStyles.Add(new(SizeType.Absolute, 32));
         header.RowStyles.Add(new(SizeType.Percent, 100));
         rootLayout.Controls.Add(header, 0, 0);
@@ -97,8 +110,12 @@ internal sealed partial class MainForm : Form
         var brandSubtitle = new Label { Text = "Final Fantasy XIV backup workspace", Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
         BindFont(brandSubtitle, UiFontRole.Caption);
         brand.Controls.Add(brandSubtitle, 0, 1);
-        theme.TabIndex = 1;
-        header.Controls.Add(theme, 3, 0);
+        viewZoom.TabIndex = 1;
+        viewZoom.Click += (_, _) => ShowZoomMenu();
+        tips.SetToolTip(viewZoom, "Change view zoom");
+        header.Controls.Add(viewZoom, 3, 0);
+        theme.TabIndex = 2;
+        header.Controls.Add(theme, 4, 0);
         InitializeUpdateControls(header, rootLayout);
         checkUpdates.TabIndex = 0;
 
@@ -267,6 +284,7 @@ internal sealed partial class MainForm : Form
         log.TextChanged += (_, _) => UpdateActivityHint();
         Resize += (_, _) => UpdateResponsiveLayout();
         FormClosing += OnClosing;
+        UpdateZoomPresentation();
         ResumeLayout(true);
         ApplyTheme();
         SetActivityExpanded(false);
@@ -376,6 +394,22 @@ internal sealed partial class MainForm : Form
             ? "Run a backup to see progress and log output."
             : "Show to view the activity log.";
 
+    void UpdateZoomPresentation()
+    {
+        viewZoom.Text = $"View {zoomPercent}%";
+        viewZoom.AccessibleName = $"View zoom, {zoomPercent}%";
+        zoomMenu.SetZoom(zoomPercent);
+        zoomMenu.ApplyScale(ZoomFactor);
+        viewZoom.Invalidate();
+    }
+
+    void ShowZoomMenu()
+    {
+        zoomMenu.SetZoom(zoomPercent);
+        zoomMenu.ApplyScale(ZoomFactor);
+        zoomMenu.Show(viewZoom, new Point(0, viewZoom.Height));
+    }
+
     void UpdateActivityRegion()
     {
         if (activityLayout.Width <= 0 || activityLayout.Height <= 0) return;
@@ -403,13 +437,14 @@ internal sealed partial class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { tips.Dispose(); fonts.Dispose(); }
+        if (disposing) { zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); }
         base.Dispose(disposing);
     }
 
     void ApplyTheme()
     {
         ThemeApplier.Apply(this, palette);
+        zoomMenu.ApplyPalette(palette);
         string mode = palette.Name == "Dark" ? "Switch to light mode" : "Switch to dark mode";
         theme.AccessibleName = mode;
         theme.Text = "";
@@ -456,6 +491,7 @@ internal sealed partial class MainForm : Form
         }
         finally { ResumeLayout(true); }
         oldFonts.Dispose();
+        UpdateZoomPresentation();
         UpdateResponsiveLayout();
         Invalidate(true);
         SaveZoom();
