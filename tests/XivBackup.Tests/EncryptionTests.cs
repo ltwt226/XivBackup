@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using XivBackup.Core;
@@ -215,5 +216,255 @@ internal static class EncryptionTests
         using (var reader = new BackupEncryptionReaderContext(header, unicode))
             Assert.True((await Decrypt(reader, cipher)).SequenceEqual(plain));
         Assert.True(Throws<BackupPasswordException>(() => new BackupEncryptionReaderContext(header, "Pässwörd-猫-123")).Message.Length > 0);
+    }
+
+    static byte[] BuildInnerZip(Action<Dictionary<string, byte[]>>? mutate = null)
+    {
+        var entries = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["RESTORE.md"] = Encoding.UTF8.GetBytes("restore"),
+            ["data/a.txt"] = [1, 2, 3],
+            ["manifest/backup-report.txt"] = Encoding.UTF8.GetBytes("report")
+        };
+        mutate?.Invoke(entries);
+        var digests = entries.Select(pair => new EntryDigest(pair.Key, pair.Value.LongLength,
+            Convert.ToHexStringLower(SHA256.HashData(pair.Value)))).ToArray();
+        if (!entries.ContainsKey(BackupFormat.ChecksumsEntry))
+            entries[BackupFormat.ChecksumsEntry] = Encoding.UTF8.GetBytes(ChecksumManifest.Render(digests));
+        using var memory = new MemoryStream();
+        using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, bytes) in entries)
+            {
+                var entry = zip.CreateEntry(name);
+                using var stream = entry.Open();
+                stream.Write(bytes);
+            }
+        }
+        return memory.ToArray();
+    }
+
+    static async Task<List<(string Name, byte[] Content)>> EncryptedParts(byte[] inner, string password, int iterations = 1000)
+    {
+        using var context = new BackupEncryptionWriterContext(password, iterations);
+        using var cipher = new MemoryStream();
+        await context.EncryptAsync(new MemoryStream(inner), cipher, default);
+        return
+        [
+            (BackupFormat.RestoreEntry, Encoding.UTF8.GetBytes("restore")),
+            (BackupFormat.EncryptionHeaderEntry, Encoding.UTF8.GetBytes(context.HeaderJson)),
+            (BackupFormat.EncryptedPayloadEntry, cipher.ToArray())
+        ];
+    }
+
+    static string WriteZip(string directory, string name, IEnumerable<(string Name, byte[] Content)> entries)
+    {
+        string path = Path.Combine(directory, name);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (entryName, bytes) in entries)
+        {
+            var entry = zip.CreateEntry(entryName,
+                entryName == BackupFormat.EncryptedPayloadEntry ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
+            using var stream = entry.Open();
+            stream.Write(bytes);
+        }
+        return path;
+    }
+
+    static async Task<string> WriteEncrypted(string directory, string name, string password = Password,
+        byte[]? inner = null, Action<List<(string Name, byte[] Content)>>? mutate = null)
+    {
+        var parts = await EncryptedParts(inner ?? BuildInnerZip(), password);
+        mutate?.Invoke(parts);
+        return WriteZip(directory, name, parts);
+    }
+
+    static void WritePlain(string directory, string name)
+    {
+        string path = Path.Combine(directory, name);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        var entry = zip.CreateEntry("RESTORE.md");
+        using var stream = entry.Open();
+        stream.Write(Encoding.UTF8.GetBytes("plain"));
+    }
+
+    public static async Task ReaderOpensEncryptedAndUnencryptedArchives()
+    {
+        using var temp = new TempDirectory();
+        WritePlain(temp.Path, "plain.zip");
+        using (var plain = await BackupArchiveReader.OpenAsync(Path.Combine(temp.Path, "plain.zip"), null, default))
+        {
+            Assert.True(!plain.IsEncrypted);
+            Assert.Equal("RESTORE.md", string.Join("|", plain.EntryNames));
+            using var reader = new StreamReader(plain.OpenEntry("RESTORE.md"));
+            Assert.Equal("plain", await reader.ReadToEndAsync());
+            Assert.True(plain.InnerZipPath is null);
+        }
+
+        string encryptedPath = await WriteEncrypted(temp.Path, "encrypted.zip");
+        var missing = await ThrowsAsync<BackupPasswordRequiredException>(() => BackupArchiveReader.OpenAsync(encryptedPath, null, default));
+        Assert.Equal("This backup is encrypted. Enter its password to continue.", missing.Message);
+        var wrong = await ThrowsAsync<BackupPasswordException>(() => BackupArchiveReader.OpenAsync(encryptedPath, "wrong password", default));
+        Assert.Equal("Incorrect password, or the encrypted header is damaged.", wrong.Message);
+
+        string? temporaryPath;
+        using (var opened = await BackupArchiveReader.OpenAsync(encryptedPath, Password, default))
+        {
+            Assert.True(opened.IsEncrypted);
+            Assert.True(opened.EntryNames.Contains("data/a.txt") && opened.EntryNames.Contains(BackupFormat.ChecksumsEntry));
+            using var stream = opened.OpenEntry("data/a.txt");
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+            Assert.Equal("1,2,3", string.Join(",", memory.ToArray()));
+            temporaryPath = opened.TemporaryPath;
+            Assert.True(temporaryPath is not null && File.Exists(temporaryPath));
+        }
+        Assert.True(temporaryPath is not null && !File.Exists(temporaryPath));
+    }
+
+    public static async Task WrapperValidationRunsBeforePassword()
+    {
+        using var temp = new TempDirectory();
+        int index = 0;
+        async Task Check(string name, Action<List<(string Name, byte[] Content)>> mutate, string prefix)
+        {
+            string path = await WriteEncrypted(temp.Path, $"{index++}-{name}.zip", mutate: mutate);
+            using (var outer = ZipFile.OpenRead(path))
+            {
+                var inspection = BackupArchiveReader.Inspect(outer);
+                Assert.Equal(BackupArchiveKind.InvalidEncrypted, inspection.Kind);
+                Assert.True(inspection.Error!.StartsWith(prefix, StringComparison.Ordinal));
+            }
+            var ex = await ThrowsAsync<BackupEncryptedDataException>(() => BackupArchiveReader.OpenAsync(path, null, default));
+            Assert.True(ex.Message.StartsWith(prefix, StringComparison.Ordinal));
+            var exWithPassword = await ThrowsAsync<BackupEncryptedDataException>(() => BackupArchiveReader.OpenAsync(path, "wrong password", default));
+            Assert.True(exWithPassword.Message.StartsWith(prefix, StringComparison.Ordinal));
+        }
+        const string wrapper = "Invalid encrypted backup wrapper: ";
+        const string header = "Unsupported or invalid encrypted backup header: ";
+        await Check("missing-header", parts => parts.RemoveAll(p => p.Name == BackupFormat.EncryptionHeaderEntry), wrapper);
+        await Check("missing-payload", parts => parts.RemoveAll(p => p.Name == BackupFormat.EncryptedPayloadEntry), wrapper);
+        await Check("missing-restore", parts => parts.RemoveAll(p => p.Name == BackupFormat.RestoreEntry), wrapper);
+        await Check("extra", parts => parts.Add(("extra.txt", [1])), wrapper);
+        await Check("duplicate", parts => parts.Add((BackupFormat.RestoreEntry, [1])), wrapper);
+        await Check("empty-payload", parts => parts[parts.FindIndex(p => p.Name == BackupFormat.EncryptedPayloadEntry)] = (BackupFormat.EncryptedPayloadEntry, []), wrapper);
+        await Check("malformed-header", parts => parts[parts.FindIndex(p => p.Name == BackupFormat.EncryptionHeaderEntry)] =
+            (BackupFormat.EncryptionHeaderEntry, Encoding.UTF8.GetBytes("{")), header);
+        await Check("unsupported-header", parts => parts[parts.FindIndex(p => p.Name == BackupFormat.EncryptionHeaderEntry)] =
+            (BackupFormat.EncryptionHeaderEntry, Encoding.UTF8.GetBytes(HeaderJson(cipher: "AES-128-GCM"))), header);
+
+        string plainPath = Path.Combine(temp.Path, "plain.zip");
+        WritePlain(temp.Path, "plain.zip");
+        using (var plain = ZipFile.OpenRead(plainPath))
+            Assert.Equal(BackupArchiveKind.Unencrypted, BackupArchiveReader.Inspect(plain).Kind);
+    }
+
+    public static async Task VerifierClassifiesEncryptedOutcomes()
+    {
+        using var temp = new TempDirectory();
+        string valid = await WriteEncrypted(temp.Path, "valid.zip");
+        var verified = await new BackupVerifier().VerifyAsync(valid, Password, default);
+        Assert.Equal(BackupVerificationOutcome.Verified, verified.Outcome);
+        Assert.True(verified.UsedChecksumManifest);
+        Assert.Equal(3, verified.CheckedEntries);
+        Assert.Equal(0, verified.Problems.Count);
+        Assert.True(verified.Encrypted && !verified.PasswordRejected);
+        Assert.Equal("Encrypted backup verified: 3 entries match SHA-256.", verified.Summary);
+
+        var missing = await new BackupVerifier().VerifyAsync(valid, default);
+        Assert.Equal(BackupVerificationOutcome.Failed, missing.Outcome);
+        Assert.True(missing.Encrypted && missing.PasswordRejected);
+        Assert.True(missing.Problems.Contains("This backup is encrypted. Enter its password to continue."));
+
+        var wrong = await new BackupVerifier().VerifyAsync(valid, "wrong password", default);
+        Assert.Equal(BackupVerificationOutcome.Failed, wrong.Outcome);
+        Assert.True(wrong.Encrypted && wrong.PasswordRejected);
+        Assert.True(wrong.Problems.Contains("Incorrect password, or the encrypted header is damaged."));
+
+        string invalidHeader = await WriteEncrypted(temp.Path, "bad-header.zip", mutate: parts =>
+            parts[parts.FindIndex(p => p.Name == BackupFormat.EncryptionHeaderEntry)] =
+                (BackupFormat.EncryptionHeaderEntry, Encoding.UTF8.GetBytes("{")));
+        var invalid = await new BackupVerifier().VerifyAsync(invalidHeader, null, default);
+        Assert.Equal(BackupVerificationOutcome.Failed, invalid.Outcome);
+        Assert.True(invalid.Encrypted && !invalid.PasswordRejected);
+        Assert.True(invalid.Problems.Any(p => p.StartsWith("Unsupported or invalid encrypted backup header: ", StringComparison.Ordinal)));
+
+        string invalidWrapper = await WriteEncrypted(temp.Path, "bad-wrapper.zip", mutate: parts =>
+            parts.RemoveAll(p => p.Name == BackupFormat.EncryptionHeaderEntry));
+        var wrapperResult = await new BackupVerifier().VerifyAsync(invalidWrapper, null, default);
+        Assert.Equal(BackupVerificationOutcome.Failed, wrapperResult.Outcome);
+        Assert.True(wrapperResult.Encrypted && !wrapperResult.PasswordRejected);
+        Assert.True(wrapperResult.Problems.Any(p => p.StartsWith("Invalid encrypted backup wrapper: ", StringComparison.Ordinal)));
+
+        string corrupt = await WriteEncrypted(temp.Path, "corrupt.zip", mutate: parts =>
+        {
+            int index = parts.FindIndex(p => p.Name == BackupFormat.EncryptedPayloadEntry);
+            var bytes = parts[index].Content.ToArray();
+            bytes[^1] ^= 1;
+            parts[index] = (BackupFormat.EncryptedPayloadEntry, bytes);
+        });
+        var corruptResult = await new BackupVerifier().VerifyAsync(corrupt, Password, default);
+        Assert.Equal(BackupVerificationOutcome.Failed, corruptResult.Outcome);
+        Assert.True(corruptResult.Encrypted && !corruptResult.PasswordRejected);
+        Assert.True(corruptResult.Problems.Contains("The encrypted backup payload is corrupted or has been tampered with."));
+
+        string Hash(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+        var badDigests = new EntryDigest[]
+        {
+            new("RESTORE.md", 7, Hash(Encoding.UTF8.GetBytes("restore"))),
+            new("data/a.txt", 3, new string('a', 64)),
+            new("manifest/backup-report.txt", 6, Hash(Encoding.UTF8.GetBytes("report")))
+        };
+        byte[] badInner = BuildInnerZip(entries =>
+            entries[BackupFormat.ChecksumsEntry] = Encoding.UTF8.GetBytes(ChecksumManifest.Render(badDigests)));
+        string badChecksum = await WriteEncrypted(temp.Path, "bad-checksum.zip", inner: badInner);
+        var badChecksumResult = await new BackupVerifier().VerifyAsync(badChecksum, Password, default);
+        Assert.Equal(BackupVerificationOutcome.Failed, badChecksumResult.Outcome);
+        Assert.True(badChecksumResult.Encrypted && !badChecksumResult.PasswordRejected);
+        Assert.True(badChecksumResult.Problems.Any(p => p.Contains("SHA-256 mismatch: data/a.txt", StringComparison.Ordinal)));
+    }
+
+    public static async Task DecryptToFileVerifiesAndCleansUp()
+    {
+        using var temp = new TempDirectory();
+        string source = await WriteEncrypted(temp.Path, "source.zip");
+        string destination = Path.Combine(temp.Path, "decrypted.zip");
+        await BackupArchiveReader.DecryptToFileAsync(source, Password, destination, default);
+        Assert.True(File.Exists(destination));
+        Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+        Assert.Equal(BackupVerificationOutcome.Verified, (await new BackupVerifier().VerifyAsync(destination, default)).Outcome);
+
+        File.WriteAllText(destination, "keep me");
+        await ThrowsAsync<BackupPasswordException>(() => BackupArchiveReader.DecryptToFileAsync(source, "wrong password", destination, default));
+        Assert.Equal("keep me", File.ReadAllText(destination));
+        Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+
+        string corrupt = await WriteEncrypted(temp.Path, "corrupt-decrypt.zip", mutate: parts =>
+        {
+            int index = parts.FindIndex(p => p.Name == BackupFormat.EncryptedPayloadEntry);
+            var bytes = parts[index].Content.ToArray();
+            bytes[^1] ^= 1;
+            parts[index] = (BackupFormat.EncryptedPayloadEntry, bytes);
+        });
+        var corruptEx = await ThrowsAsync<BackupEncryptedDataException>(() =>
+            BackupArchiveReader.DecryptToFileAsync(corrupt, Password, destination, default));
+        Assert.Equal("The encrypted backup payload is corrupted or has been tampered with.", corruptEx.Message);
+        Assert.Equal("keep me", File.ReadAllText(destination));
+        Assert.True(!Directory.EnumerateFiles(temp.Path, "*.tmp").Any());
+
+        var same = await ThrowsAsync<ArgumentException>(() =>
+            BackupArchiveReader.DecryptToFileAsync(source, Password, source, default));
+        Assert.True(same.Message.Contains("different destination", StringComparison.OrdinalIgnoreCase));
+
+        WritePlain(temp.Path, "plain.zip");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            BackupArchiveReader.DecryptToFileAsync(Path.Combine(temp.Path, "plain.zip"), Password, destination, default));
+
+        string cancelDestination = Path.Combine(temp.Path, "canceled.zip");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            BackupArchiveReader.DecryptToFileAsync(source, Password, cancelDestination, cancel.Token));
+        Assert.True(!File.Exists(cancelDestination));
     }
 }

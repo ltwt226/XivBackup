@@ -7,31 +7,84 @@ namespace XivBackup.Core;
 public enum BackupVerificationOutcome { Verified, LegacyVerified, Failed }
 
 public sealed record BackupVerificationResult(BackupVerificationOutcome Outcome, bool UsedChecksumManifest,
-    int CheckedEntries, IReadOnlyList<string> Problems, string Summary);
+    int CheckedEntries, IReadOnlyList<string> Problems, string Summary, bool Encrypted = false,
+    bool PasswordRejected = false);
 
 public sealed class BackupVerifier
 {
     static uint[]? crcTable;
 
-    public async Task<BackupVerificationResult> VerifyAsync(string path, CancellationToken cancellationToken)
+    public Task<BackupVerificationResult> VerifyAsync(string path, CancellationToken cancellationToken) =>
+        VerifyAsync(path, null, cancellationToken);
+
+    public async Task<BackupVerificationResult> VerifyAsync(string path, string? password, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        BackupArchive? archive = null;
         try
         {
-            using var zip = ZipFile.OpenRead(path);
+            archive = await BackupArchiveReader.OpenAsync(path, password, cancellationToken);
+            return await VerifyOpenArchiveAsync(archive, cancellationToken);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (BackupPasswordRequiredException ex)
+        {
+            return Failed([ex.Message], false, 0, encrypted: true, passwordRejected: true);
+        }
+        catch (BackupPasswordException ex)
+        {
+            return Failed([ex.Message], false, 0, encrypted: true, passwordRejected: true);
+        }
+        catch (BackupEncryptedDataException ex)
+        {
+            return Failed([ex.Message], false, 0, encrypted: true, passwordRejected: false);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        {
+            string message = ex.Message.StartsWith("Cannot open archive: ", StringComparison.Ordinal)
+                ? ex.Message
+                : $"Cannot open archive: {ex.Message}";
+            return Failed([message], false, 0);
+        }
+        finally
+        {
+            archive?.Dispose();
+        }
+    }
+
+    public async Task<BackupVerificationResult> VerifyOpenArchiveAsync(BackupArchive archive, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            var zip = archive.Zip;
             var duplicates = zip.Entries.GroupBy(e => e.FullName, StringComparer.Ordinal)
                 .Where(g => g.Count() > 1).Select(g => g.Key).ToList();
             if (duplicates.Count > 0)
-                return Failed(duplicates.Select(name => $"Duplicate ZIP entry: {name}").ToList(), false, 0);
+                return Failed(duplicates.Select(name => $"Duplicate ZIP entry: {name}").ToList(), false, 0,
+                    encrypted: archive.IsEncrypted);
             var manifestEntry = zip.Entries.FirstOrDefault(e => e.FullName == BackupFormat.ChecksumsEntry);
-            if (manifestEntry is null) return await VerifyLegacyAsync(zip, cancellationToken);
-            return await VerifyManifestAsync(zip, manifestEntry, cancellationToken);
+            var result = manifestEntry is null
+                ? await VerifyLegacyAsync(zip, token)
+                : await VerifyManifestAsync(zip, manifestEntry, token);
+            return WithEncryption(result, archive.IsEncrypted);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
-            return Failed([$"Cannot open archive: {ex.Message}"], false, 0);
+            return Failed([$"Cannot open archive: {ex.Message}"], false, 0, encrypted: archive.IsEncrypted);
         }
+    }
+
+    static BackupVerificationResult WithEncryption(BackupVerificationResult result, bool encrypted)
+    {
+        if (!encrypted) return result;
+        string summary = result.Summary;
+        if (result.Outcome is BackupVerificationOutcome.Verified or BackupVerificationOutcome.LegacyVerified)
+        {
+            if (summary.Length > 0) summary = "Encrypted " + char.ToLowerInvariant(summary[0]) + summary[1..];
+        }
+        return result with { Encrypted = true, Summary = summary };
     }
 
     static async Task<BackupVerificationResult> VerifyLegacyAsync(ZipArchive zip, CancellationToken token)
@@ -128,9 +181,10 @@ public sealed class BackupVerifier
             : Failed(problems, true, checkedEntries);
     }
 
-    static BackupVerificationResult Failed(IReadOnlyList<string> problems, bool usedChecksumManifest, int checkedEntries) =>
+    static BackupVerificationResult Failed(IReadOnlyList<string> problems, bool usedChecksumManifest, int checkedEntries,
+        bool encrypted = false, bool passwordRejected = false) =>
         new(BackupVerificationOutcome.Failed, usedChecksumManifest, checkedEntries, problems,
-            $"Backup verification failed: {problems.Count} problem(s).");
+            $"Backup verification failed: {problems.Count} problem(s).", encrypted, passwordRejected);
 
     static uint UpdateCrc(uint crc, ReadOnlySpan<byte> data)
     {
