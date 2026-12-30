@@ -5,4 +5,5 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup><EmbeddedResource Include="RestoreGuide.md" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="XivBackup.Tests" /></ItemGroup>
 </Project>

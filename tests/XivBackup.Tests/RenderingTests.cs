@@ -61,11 +61,27 @@ internal static class RenderingTests
                 Assert.True(text.Contains("Generated: 2026-01-02 03:04:05"));
                 Assert.True(text.Contains("Duration (before final zip verification): 1.23s"));
                 Assert.True(text.Contains("Checksum manifest: manifest/checksums.json (SHA-256)"));
+                Assert.True(text.Contains("Encryption: None"));
                 Assert.True(text.Contains("Re-verify this backup against manifest/checksums.json"));
                 Assert.True(!text.Contains("2569"));
             }
         }
         finally { CultureInfo.CurrentCulture = old; }
+        return Task.CompletedTask;
+    }
+
+    public static Task EncryptedReportAndRestoreGuide()
+    {
+        var report = new BackupReport(new DateTime(2026, 1, 2, 3, 4, 5), "mods", "launcher", "out.zip",
+            1, 0, 0, 0, false, null, [], [], 1.234, Encrypted: true);
+        string text = ReportRenderer.Render(report);
+        Assert.True(text.Contains("Encryption: AES-256-GCM (PBKDF2-HMAC-SHA256, 600000 iterations)"));
+        Assert.True(!text.Contains("Encryption: None"));
+        string guide = ReportRenderer.EncryptedRestoreGuide();
+        Assert.True(guide.Contains("This backup is encrypted"));
+        Assert.True(guide.Contains("payload.enc"));
+        Assert.True(guide.Contains("## 1. Restore FFXIV Game Settings & Plugin Configs (JustBackup)"));
+        Assert.True(guide.Contains("## 5. Verify a backup"));
         return Task.CompletedTask;
     }
 

@@ -20,6 +20,7 @@ public sealed class BackupConfig
     public bool IncludeOrphans { get; set; }
     public bool IncludeJustBackup { get; set; } = true;
     public bool IncludeDalamud { get; set; } = true;
+    public bool EncryptBackups { get; set; }
 
     public static BackupConfig Defaults(string dataDir) => new()
     {

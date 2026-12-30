@@ -6,7 +6,8 @@ namespace XivBackup.Core;
 public sealed record JustBackupInfo(string Path, string FileName, long SizeBytes, DateTime LastWriteTime, double AgeDays, bool IsStale, string Sha256);
 public sealed record BackupReport(DateTime GeneratedAt, string ModsDir, string XIVLauncherDir, string OutputZipName,
     int TotalMods, int ModWarnings, int OrphanCount, int PenumbraFileCount, bool DalamudIncluded,
-    JustBackupInfo? JustBackup, IReadOnlyList<string> Warnings, IReadOnlyList<string> Errors, double DurationSeconds);
+    JustBackupInfo? JustBackup, IReadOnlyList<string> Warnings, IReadOnlyList<string> Errors, double DurationSeconds,
+    bool Encrypted = false);
 
 public static class ReportRenderer
 {
@@ -19,6 +20,7 @@ public static class ReportRenderer
             .AppendLine($"Mods folder: {r.ModsDir}").AppendLine($"XIVLauncher folder: {r.XIVLauncherDir}")
             .AppendLine($"Output archive: {r.OutputZipName}")
             .AppendLine($"Checksum manifest: {BackupFormat.ChecksumsEntry} ({BackupFormat.ChecksumAlgorithm})")
+            .AppendLine($"Encryption: {(r.Encrypted ? BackupEncryptionFormat.ReportDescription : "None")}")
             .AppendLine($"Total mod folders scanned: {r.TotalMods}")
             .AppendLine($"Mod metadata warnings: {r.ModWarnings}").AppendLine($"Orphaned Penumbra entries: {r.OrphanCount}")
             .AppendLine($"Penumbra files queued: {r.PenumbraFileCount}").AppendLine($"Dalamud config included: {r.DalamudIncluded}").AppendLine();
@@ -46,5 +48,19 @@ public static class ReportRenderer
             ?? throw new InvalidOperationException("Missing restore guide");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
+    }
+
+    public static string EncryptedRestoreGuide()
+    {
+        var b = new StringBuilder();
+        b.AppendLine("# Encrypted XivBackup Archive").AppendLine()
+            .AppendLine("> **This backup is encrypted.** Its backup data is stored in `payload.enc` and can only be read with the password used when it was created. XivBackup does not save or recover the password.")
+            .AppendLine()
+            .AppendLine("To decrypt this backup, open XivBackup, switch the lower panel to **Recent backups**, select this backup, choose **Decrypt**, enter the password, and save the decrypted ZIP. Then extract the decrypted ZIP and follow the guide below. The decrypted copy is not encrypted.")
+            .AppendLine()
+            .AppendLine("---")
+            .AppendLine()
+            .Append(RestoreGuide());
+        return b.ToString();
     }
 }

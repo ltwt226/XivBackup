@@ -3,10 +3,20 @@ using System.ComponentModel;
 
 namespace XivBackup.App;
 
+internal interface IZoomFactorProvider
+{
+    double ZoomFactor { get; }
+}
+
 internal static class UiDrawing
 {
     public static int Scale(Control control, int value) =>
-        Scale(control.DeviceDpi, value, control.FindForm() is MainForm form ? form.ZoomFactor : 1.0);
+        Scale(control.DeviceDpi, value, control.FindForm() switch
+        {
+            MainForm form => form.ZoomFactor,
+            IZoomFactorProvider provider => provider.ZoomFactor,
+            _ => 1.0
+        });
 
     public static int Scale(int deviceDpi, int value, double zoom = 1.0) =>
         (int)Math.Round(value * deviceDpi / 96.0 * zoom);

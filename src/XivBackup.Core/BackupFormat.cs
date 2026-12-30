@@ -5,6 +5,9 @@ namespace XivBackup.Core;
 
 public static class BackupFormat
 {
+    public const string RestoreEntry = "RESTORE.md";
+    public const string EncryptionHeaderEntry = "manifest/encryption.json";
+    public const string EncryptedPayloadEntry = "payload.enc";
     public const string ReportEntry = "manifest/backup-report.txt";
     public const string ChecksumsEntry = "manifest/checksums.json";
     public const string ChecksumAlgorithm = "SHA-256";
