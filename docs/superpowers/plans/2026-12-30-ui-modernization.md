@@ -39,7 +39,7 @@
 - Consumes: existing `ThemePalette.For(string theme)` and `ThemePalette[string key]`.
 - Produces: `ThemePalette` with the 20 keys and exact Light/Dark values in the spec palette table; `BrandStart`/`BrandEnd` are removed. `BrandMark.ApplyPalette(ThemePalette p)` paints a flat `Accent` square with a `PrimaryText` icon.
 
-- [ ] **Step 1: Write the failing palette tests**
+- [x] **Step 1: Write the failing palette tests**
 
 In `AppPresentationTests.cs`, replace `PaletteInputBordersMeetContrast` with two tests. `PaletteUsesExpectedTokens` builds expected Light/Dark dictionaries for all 20 palette keys with the exact hex values from the spec table and asserts `ColorTranslator.FromHtml(...).ToArgb()` equals `ThemePalette.For(theme)[key].ToArgb()` for each. `PaletteMeetsContrast` keeps the existing `Contrast` helper and asserts:
 
@@ -74,21 +74,21 @@ In `Program.cs`, replace the `Palette input borders meet contrast` entry with:
 ("Palette meets contrast requirements", AppPresentationTests.PaletteMeetsContrast),
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run: `dotnet run --project tests/XivBackup.Tests`
 Expected: the new palette token test fails on the old indigo values.
 
-- [ ] **Step 3: Implement the new palette and flat `BrandMark`**
+- [x] **Step 3: Implement the new palette and flat `BrandMark`**
 
 Replace the two palette dictionaries in `ThemePalette.cs` with the exact Light/Dark table from the spec (20 keys; delete `BrandStart` and `BrandEnd`). In `ModernControls.cs`, change `BrandMark` to store only `accent` and `ink`; `ApplyPalette` reads `p["Accent"]` and `p["PrimaryText"]`; `OnPaint` fills a rounded square with radius `UiDrawing.Scale(this, 8)` using a solid `SolidBrush`, then draws the existing stacked-layers geometry with the `PrimaryText` pen. Remove the `LinearGradientBrush`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `dotnet run --project tests/XivBackup.Tests`
 Expected: all tests pass, including the two palette tests (`55/55 passed`).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add src/XivBackup.App/ThemePalette.cs src/XivBackup.App/ModernControls.cs tests/XivBackup.Tests/AppPresentationTests.cs tests/XivBackup.Tests/Program.cs
@@ -106,7 +106,7 @@ git commit -m "Adopt plum and neutral palette"
 **Interfaces:**
 - Produces: `UiFontCatalog.Resolve(IReadOnlySet<string> installed)` returning `UiFontFamilies(string Display, string Text, string Mono)`; `UiFonts : IDisposable` with `Title`, `Section`, `Body`, `BodyStrong`, `Caption`, `Path`, `Log` `Font` properties.
 
-- [ ] **Step 1: Write the failing font-selection test**
+- [x] **Step 1: Write the failing font-selection test**
 
 Add to `AppPresentationTests.cs`:
 
@@ -132,12 +132,12 @@ public static Task UiFontsChooseInstalledFamiliesWithFallbacks()
 
 Register `("UI fonts choose installed families with fallbacks", AppPresentationTests.UiFontsChooseInstalledFamiliesWithFallbacks)` in `Program.cs`.
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run: `dotnet run --project tests/XivBackup.Tests`
 Expected: build fails because `UiFontCatalog`/`UiFontFamilies` do not exist yet.
 
-- [ ] **Step 3: Implement `UiFonts.cs`**
+- [x] **Step 3: Implement `UiFonts.cs`**
 
 Create the file with `UiFontFamilies`, `UiFontCatalog.Resolve` (choose Segoe UI Variable Display/Text when present, otherwise Segoe UI; choose Cascadia Mono when present, otherwise Consolas), and `UiFonts`:
 
@@ -158,12 +158,12 @@ internal sealed class UiFonts : IDisposable
 
 Read installed family names from `new InstalledFontCollection().Families` (dispose the collection). Use `GraphicsUnit.Point` so the sizes render at the spec's pixel ramp at 96 DPI.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `dotnet run --project tests/XivBackup.Tests`
 Expected: all tests pass (`56/56 passed`).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add src/XivBackup.App/UiFonts.cs tests/XivBackup.Tests/AppPresentationTests.cs tests/XivBackup.Tests/Program.cs
@@ -181,18 +181,18 @@ git commit -m "Add UI font fallback helper"
 - Consumes: `ThemePalette` keys from Task 1; existing `UiDrawing.Scale`/`Rounded`.
 - Produces: `ThemeButton` variants by `Tag` (`"primary"`, `"secondary"`, anything else = ghost); `OptionCheckBox.Detail` becomes settable; `ThemeProgressBar` draws a 4px rounded `Border` track with `Accent` fill; `ThemeApplier.Apply` supports roles `"surface"`, `"hairline"`, `"log"`, `"muted"`, `"input"`, panel/notice surfaces, and `OptionCheckBox` surface backgrounds.
 
-- [ ] **Step 1: Implement `ThemeButton` variants**
+- [x] **Step 1: Implement `ThemeButton` variants**
 
 In `ThemeButton.OnPaint` use `UiDrawing.Scale(this, 4)` corners. Ghost: transparent fill (clear `Parent?.BackColor`), `Ink` text/icon, `Hover` fill while hovered/pressed, no outline, `DisabledText` when disabled. Primary: `Accent` fill, `PrimaryText` text/icon, `PrimaryHover` on hover/press, `DisabledBack`/`DisabledText` when disabled. Secondary: `Surface` fill, 1px `BorderStrong` outline, `Ink` text/icon, `Hover` on hover/press, `DisabledBack`/`DisabledText` when disabled, and `BorderStrong` outline. Keep the 16px icon, 6px icon gap, centered content, and ellipsis. When `Text` is empty, center the icon only. Draw a 2px inset focus ring using `Accent` (ghost/secondary) or `PrimaryText` (primary).
 
-- [ ] **Step 2: Restyle `OptionCheckBox`, `StatusMark`, `RoundedSurface`, and `ThemeProgressBar`**
+- [x] **Step 2: Restyle `OptionCheckBox`, `StatusMark`, `RoundedSurface`, and `ThemeProgressBar`**
 
 - `OptionCheckBox`: change `Detail` to `internal string Detail { get; set; } = "";`. Paint on `p["Surface"]`; hover `Hover` fill at radius 4 only when enabled; 18px box at radius 4; checked+enabled = `Accent` fill and `PrimaryText` check; unchecked+enabled = `Input` fill + `BorderStrong` outline; disabled = `DisabledBack` fill + `DisabledText` outline/check; enabled title `Ink`, enabled detail `Muted`, disabled title/detail `DisabledText`; detail font is `Font.Size - 1.5f`; 2px `Accent` focus outline inset 1px at radius 4.
 - `StatusMark`: 8px dot via `UiDrawing.Scale(this, 8)`.
 - `RoundedSurface`: keep `CornerRadius`, `Highlighted`, and fill/edge behavior; no default change required.
 - `ThemeProgressBar`: in `OnPaint`, fill a rounded 4px-high track with `Border` and the active/completed portion with `Accent` (use rounded clipping for the fill and indeterminate segment); remove the rectangular outline. In `ApplyPalette`, use `track = palette["Border"]; fill = palette["Accent"];`. Keep the accessible role/value behavior unchanged.
 
-- [ ] **Step 3: Update `ThemeApplier` roles**
+- [x] **Step 3: Update `ThemeApplier` roles**
 
 Apply palette recursively. For `RoundedSurface`: `role == "input"` uses `Input`/`BorderStrong`, otherwise `Surface`/`Border`, and `ForeColor = Accent`. For `OptionCheckBox`, set `BackColor = p["Surface"]`. For `StatusMark`, set `BackColor = p["Background"]`. In the post-recursion role switch support:
 
@@ -205,13 +205,13 @@ case "log": root.BackColor = p["Log"]; root.ForeColor = p["LogText"]; break;
 
 Keep temporary compatibility for `"cardbody"`/`"logframe"`/`"loglayout"` until Tasks 4–5 remove the old log layout, then delete those cases in Task 5. Keep `BrandMark`, `ThemeButton`, `LogScrollBar`, `ThemeProgressBar`, title-bar DWM calls, and `Status` unchanged in contract.
 
-- [ ] **Step 4: Build and run the existing tests**
+- [x] **Step 4: Build and run the existing tests**
 
 Run: `dotnet build XivBackup.slnx -c Release`
 Run: `dotnet run --project tests/XivBackup.Tests -c Release --no-build`
 Expected: build succeeds and all 56 tests pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add src/XivBackup.App/ThemeButton.cs src/XivBackup.App/ThemeProgressBar.cs src/XivBackup.App/ModernControls.cs src/XivBackup.App/ThemeApplier.cs
@@ -229,7 +229,7 @@ git commit -m "Restyle shared controls and palette roles"
 - Consumes: `UiFonts` (Task 2), palette/button/control roles (Tasks 1 and 3).
 - Produces: root grid fields `rootLayout` (5 rows) and `feedback` (2 rows); `ShowBackupProgress(bool visible)`; `FieldFrame(TextBox box, string accessibleName, UiFonts fonts)`, `PathRow(...)`, `AddCheck(...)`, `SyncOrphanOption()` helpers; relocated `openOutput` in the destination strip; icon-only `theme`; tab order for the Task 4 regions.
 
-- [ ] **Step 1: Update fields, font ownership and theme tooltip**
+- [x] **Step 1: Update fields, font ownership and theme tooltip**
 
 In `MainForm`, add `readonly UiFonts fonts;`, `readonly ToolTip tips = new();`, `readonly TableLayoutPanel rootLayout;`, `readonly TableLayoutPanel feedback;`. Change `theme` to an icon-only 32×32 button: `Tag = "theme"`, `Dock = DockStyle.Fill`, `Margin = new(0, 8, 0, 8)`, `AccessibleName = "Switch theme"`, no `Text`. Keep `openLog` declared; it will be parented in Task 5. Remove the inline fonts on `status` and `log`, and set `status.Font = fonts.BodyStrong`, `log.Font = fonts.Log` in the constructor. Create `fonts = new UiFonts()` at the start of the constructor. Dispose `tips` and `fonts` in a `Dispose(bool)` override. Replace the local archive tooltip with `tips.SetToolTip(archive, ...)` and add `tips.SetToolTip(openOutput, "Open the output folder or select the last backup")`.
 
@@ -245,7 +245,7 @@ tips.SetToolTip(theme, mode);
 
 Keep `ToggleTheme` unchanged.
 
-- [ ] **Step 2: Replace the root grid and header/workspace/action layout**
+- [x] **Step 2: Replace the root grid and header/workspace/action layout**
 
 Build the root with `rootLayout = Grid(1, 5); rootLayout.Dock = DockStyle.Fill; rootLayout.Padding = new(24, 16, 24, 16);` and row styles `48 Absolute`, `0 Absolute` (update notice), `100 Percent` (workspace), `60 Absolute` (48px action row plus 12px bottom margin), `44 Absolute` (reserved for Task 5 activity). Set `TabIndex` on root children in order: header 0, notice 1, workspace 2, actions 3, activity 4.
 
@@ -269,17 +269,17 @@ Wire `includeMods.CheckedChanged` to `SyncOrphanOption()` and call it once after
 - Action row: `actions = Grid(2, 1)`, `Dock = Fill`, `Margin = new(0, 0, 0, 12)`, columns `100%` and `156 Absolute`. Add `feedback` in column 0 and `run` in column 1 with `Margin = new(16, 6, 0, 6)` (36px high). `feedback` has columns `16 Absolute` and `100 Percent`; rows `100 Percent` and `0 Absolute`; add `statusMark`/`status` in row 0 and `progress` spanning row 1. Set `status.Font = fonts.BodyStrong` and `run.Font = fonts.BodyStrong`; keep `run.Tag = "primary"` and `Icon = Backup`. Hide `progress` initially and implement `ShowBackupProgress(bool visible)` setting `progress.Visible = visible` and `feedback.RowStyles[1].Height = visible ? 4 : 0`.
 - Do not add activity controls in this task; row 4 remains an empty 44px placeholder. Keep the `log` field and `openLog` unparented until Task 5.
 
-- [ ] **Step 3: Wire tab order and backup progress visibility**
+- [x] **Step 3: Wire tab order and backup progress visibility**
 
 Set explicit `TabIndex` values matching the spec's visual order: header `checkUpdates` then `theme`; workspace left path rows (field then Browse for each row), then right option checkboxes top-to-bottom, then destination output field, Browse, Open Output; action row `run`; leave activity for Task 5. In `RunBackup`, call `ShowBackupProgress(true)` when starting the run and `ShowBackupProgress(false)` in `finally` after stopping the progress state; keep `progress.SetState(true)` and completion logic unchanged.
 
-- [ ] **Step 4: Build, run tests, and smoke-check the shell**
+- [x] **Step 4: Build, run tests, and smoke-check the shell**
 
 Run: `dotnet build XivBackup.slnx -c Release`
 Run: `dotnet run --project tests/XivBackup.Tests -c Release --no-build`
 Expected: build succeeds and all 56 tests pass. Run `dotnet run --project tests/XivBackup.UiSmoke -- current` and confirm the header, settings surface, destination strip and action row render and resize without exceptions (activity is intentionally absent until Task 5).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add src/XivBackup.App/MainForm.cs src/XivBackup.App/MainForm.Updates.cs
@@ -299,7 +299,7 @@ git commit -m "Recompose main form workspace and actions"
 - Consumes: `rootLayout`, `feedback`, `ShowBackupProgress`, `fonts`, `updateRoot`, `openLog`, `log` (Task 4/3).
 - Produces: `UiLayout.ExpandedLogBodyHeight(int clientHeight, bool noticeVisible, double dpiScale)`; fields `readonly ThemeButton activityToggle`, `readonly Label activityHint`, `TableLayoutPanel? activityBody`; `SetActivityExpanded(bool expanded)`, `UpdateActivityHeight()`, `UpdateActivityHint()`, `bool activityExpanded`; restyled `updateSurface`/banner using root row 1 height 60 when visible.
 
-- [ ] **Step 1: Write the failing height-budget test**
+- [x] **Step 1: Write the failing height-budget test**
 
 Add to `AppPresentationTests.cs`:
 
@@ -319,12 +319,12 @@ public static Task ExpandedLogBodyFollowsHeightBudget()
 
 Register `("Expanded log body follows height budget", AppPresentationTests.ExpandedLogBodyFollowsHeightBudget)` in `Program.cs`.
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run: `dotnet run --project tests/XivBackup.Tests`
 Expected: build fails because `UiLayout` does not exist.
 
-- [ ] **Step 3: Implement `UiLayout.cs`**
+- [x] **Step 3: Implement `UiLayout.cs`**
 
 ```csharp
 internal static class UiLayout
@@ -345,7 +345,7 @@ internal static class UiLayout
 
 The overhead values include root padding, header, action row, activity header and gutters (196px without notice, 256px with notice).
 
-- [ ] **Step 4: Build the collapsible activity panel in `MainForm`**
+- [x] **Step 4: Build the collapsible activity panel in `MainForm`**
 
 Add the activity panel to `rootLayout` row 4 with `TabIndex = 4` (panel background `Surface`, border `Border`). Use a two-row content grid: 44px header and fill body. Header: title `Activity log` (`fonts.Section`), `activityHint` (`fonts.Caption`, tag `muted`, middle ellipsis), existing `openLog` ghost button (`Text = "Open Log"`, `Font = fonts.BodyStrong`, `Enabled = false`, accessible name `Open Log`), and new `activityToggle` ghost button (`Text = "Show"`, `Font = fonts.BodyStrong`, `AccessibleName = "Show activity log"`). Header columns: `120 Absolute`, `100 Percent`, `100 Absolute`, `72 Absolute`; set button margins to `new(4, 6, 4, 6)`. Give `openLog` TabIndex 0 and `activityToggle` TabIndex 1.
 
@@ -381,7 +381,7 @@ void UpdateActivityHeight()
 
 Wire `activityToggle.Click` to toggle `activityExpanded`, `log.TextChanged` to `UpdateActivityHint`, and the form `Resize` event to `UpdateActivityHeight` (guard against a null `rootLayout`). At the end of the constructor call `SetActivityExpanded(false)`. In `RunBackup`, call `SetActivityExpanded(true)` when a run starts (before clearing/starting the log); do not call it from progress callbacks so a user who hides the log during a run keeps it hidden. Keep `ShowBackupProgress(true/false)` behavior from Task 4. Keep `openLog` enablement and click behavior unchanged.
 
-- [ ] **Step 5: Restyle the update notice and wire its height changes**
+- [x] **Step 5: Restyle the update notice and wire its height changes**
 
 In `MainForm.Updates.cs`, add `RoundedSurface? updateSurface;`. In `InitializeUpdateControls`, create a `RoundedSurface` tagged `"notice"`, radius 6, `Dock = Fill`, `Margin = new(0, 0, 0, 12)`, `Padding = new(12, 5, 8, 5)`, `Visible = false`, and add it to `root.Controls` row 1; put `updateBanner` inside with `Tag = "surface"`, `Dock = Fill`, `Margin = Padding.Empty`, `Padding = Padding.Empty`. Set `updateMessage.Font = fonts.Body`, `updateAction.Tag = "secondary"`, `updateAction.Font = fonts.BodyStrong`, and `updateAction.Margin = new(8, 0, 0, 0)`. `checkUpdates.Font = fonts.BodyStrong`.
 
@@ -389,14 +389,14 @@ In `ShowUpdateNotice`, toggle `updateSurface.Visible = show; updateRoot.RowStyle
 
 In `ThemeApplier.cs`, remove the obsolete `"cardbody"`, `"logframe"` and `"loglayout"` compatibility cases now that `MainForm` no longer uses those roles.
 
-- [ ] **Step 6: Run tests and smoke-check the finished layout**
+- [x] **Step 6: Run tests and smoke-check the finished layout**
 
 Run: `dotnet build XivBackup.slnx -c Release`
 Run: `dotnet run --project tests/XivBackup.Tests -c Release --no-build`
 Expected: build succeeds and all 57 tests pass.
 Run `dotnet run --project tests/XivBackup.UiSmoke -- minimum`, `newer`, `backup`, and `system-dark`; confirm the collapsed hint, auto-expand on backup, responsive minimum-size layout with notice, Show/Hide behavior, progress visibility, and theme tooltip/accessibility.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```powershell
 git add src/XivBackup.App/UiLayout.cs src/XivBackup.App/MainForm.cs src/XivBackup.App/MainForm.Updates.cs src/XivBackup.App/ThemeApplier.cs tests/XivBackup.Tests/AppPresentationTests.cs tests/XivBackup.Tests/Program.cs
@@ -415,18 +415,18 @@ git commit -m "Add collapsible activity and responsive layout"
 - Consumes: all finished UI behavior and the `UiFonts`/`UiLayout` names from Tasks 2 and 5.
 - Produces: accurate user-facing docs, refreshed README screenshots, and recorded verification results.
 
-- [ ] **Step 1: Update documentation**
+- [x] **Step 1: Update documentation**
 
 - `README.md`: change the theme bullet to: `- The theme button switches between dark and light mode and remembers your choice. Its tooltip shows the mode it will switch to. Until you choose one, XivBackup follows the Windows app theme on each launch.` Add a bullet under **Using the app**: `- The activity log starts collapsed. It opens when a backup starts; use Show/Hide in its header, and Open Log to open the saved log file.`
 - `docs/user-guide.md`: under **Reading the result**, state that the activity log starts collapsed, opens during a backup, and can be toggled with **Show**/**Hide**; keep **Open Log** details. In **How are settings and themes saved?**, state that the icon-only theme button's tooltip shows which mode it switches to and that it saves an explicit light or dark choice.
 - `docs/development.md`: in **Theme behavior**, add that the theme button is icon-only and its tooltip/accessible name read `Switch to light mode`/`Switch to dark mode`. Add a short note that `UiFonts.cs` resolves Segoe UI Variable Display/Text (fallback Segoe UI) and Cascadia Mono (fallback Consolas), and that `UiLayout.cs` owns the responsive activity-body budget.
 - `docs/ui-smoke-checklist.md`: update the `system-dark` item to refer to the tooltip/accessible name **Switch to light mode**. Add a `## UI modernization` section with checklist items for: collapsed idle hint/neutral log in both themes; Show/Hide and auto-expand during `backup` (hide mid-run stays hidden); disabled **Orphaned entries** showing **Requires Mod manifest**; keyboard focus/accessible names including the icon-only theme button; and minimum-size layout with an update notice visible and activity expanded. Mark items `[x]` only after actually verifying them.
 
-- [ ] **Step 2: Refresh the README screenshots**
+- [x] **Step 2: Refresh the README screenshots**
 
 Launch the Release app with a temporary `--data-dir` containing example paths matching the current README screenshots (`C:\Games\FFXIV Mods`, `C:\Users\Player\AppData\Roaming\XIVLauncher`, `C:\Backups\JustBackup`, `C:\Backups\XivBackup`) and `Theme` set to `Light`, then repeat with `Dark`. Do not run a backup against real paths. Capture the window at 100% DPI with the native title bar, activity collapsed and no update notice; replace `docs/images/workspace-light.png` and `docs/images/workspace-dark.png`. If an update notice appears, use a synthetic/fake-network launch path so the screenshot stays deterministic.
 
-- [ ] **Step 3: Final verification**
+- [x] **Step 3: Final verification**
 
 Run: `dotnet build XivBackup.slnx -c Release`
 Run: `dotnet run --project tests/XivBackup.Tests -c Release --no-build`
@@ -434,7 +434,7 @@ Expected: build succeeds and `57/57 passed`.
 
 Run the UI smoke scenarios with synthetic data: `minimum`, `newer`, `backup`, `system-dark`, and a normal light/dark window. Verify the checklist items from Step 1, inspect the refreshed screenshots, and confirm `git status` shows only intended UI/docs changes plus the user's pre-existing `AGENTS.md`/`docs/backlog.md` changes. Do not modify Core outputs or expected fixtures.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```powershell
 git add README.md docs/user-guide.md docs/development.md docs/ui-smoke-checklist.md docs/images/workspace-light.png docs/images/workspace-dark.png
