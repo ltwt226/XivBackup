@@ -545,47 +545,11 @@ internal sealed partial class MainForm
         }
     }
 
-    internal static async Task<string> ExtractReportToTempAsync(string zipPath, string? password, CancellationToken token)
-    {
-        string text;
-        using (var archive = await BackupArchiveReader.OpenAsync(zipPath, password, token))
-        {
-            var entry = archive.FindEntry(BackupFormat.ReportEntry)
-                ?? throw new InvalidDataException("This backup has no manifest/backup-report.txt.");
-            await using var stream = entry.Open();
-            using var reader = new StreamReader(stream, Encoding.UTF8, true);
-            text = await reader.ReadToEndAsync(token);
-        }
-        string directory = Path.Combine(Path.GetTempPath(), "XivBackup", "reports");
-        Directory.CreateDirectory(directory);
-        string reportPath = Path.Combine(directory, Path.GetFileNameWithoutExtension(zipPath) + "-backup-report.txt");
-        await File.WriteAllTextAsync(reportPath, text, token);
-        return reportPath;
-    }
+    internal static Task<string> ExtractReportToTempAsync(string zipPath, string? password, CancellationToken token) =>
+        BackupArchiveExtractor.ExtractReportToTempAsync(zipPath, password, token);
 
-    internal static string ExtractReportToTemp(string zipPath)
-    {
-        string text;
-        try
-        {
-            using var zip = ZipFile.OpenRead(zipPath);
-            var entry = zip.Entries.FirstOrDefault(e => e.FullName == BackupFormat.ReportEntry)
-                ?? throw new InvalidDataException("This backup has no manifest/backup-report.txt.");
-            using var stream = entry.Open();
-            using var reader = new StreamReader(stream, Encoding.UTF8, true);
-            text = reader.ReadToEnd();
-        }
-        catch (InvalidDataException) { throw; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
-        {
-            throw new InvalidDataException("Cannot read backup report: " + ex.Message, ex);
-        }
-        string directory = Path.Combine(Path.GetTempPath(), "XivBackup", "reports");
-        Directory.CreateDirectory(directory);
-        string reportPath = Path.Combine(directory, Path.GetFileNameWithoutExtension(zipPath) + "-backup-report.txt");
-        File.WriteAllText(reportPath, text);
-        return reportPath;
-    }
+    internal static string ExtractReportToTemp(string zipPath) =>
+        BackupArchiveExtractor.ExtractReportToTempAsync(zipPath, null, CancellationToken.None).GetAwaiter().GetResult();
 
     async Task OpenSelectedReportAsync()
     {
