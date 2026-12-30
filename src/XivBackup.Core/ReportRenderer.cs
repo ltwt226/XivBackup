@@ -17,7 +17,9 @@ public static class ReportRenderer
             .AppendLine($"Generated: {r.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}")
             .AppendLine($"Duration (before final zip verification): {r.DurationSeconds.ToString("F2", CultureInfo.InvariantCulture)}s")
             .AppendLine($"Mods folder: {r.ModsDir}").AppendLine($"XIVLauncher folder: {r.XIVLauncherDir}")
-            .AppendLine($"Output archive: {r.OutputZipName}").AppendLine($"Total mod folders scanned: {r.TotalMods}")
+            .AppendLine($"Output archive: {r.OutputZipName}")
+            .AppendLine($"Checksum manifest: {BackupFormat.ChecksumsEntry} ({BackupFormat.ChecksumAlgorithm})")
+            .AppendLine($"Total mod folders scanned: {r.TotalMods}")
             .AppendLine($"Mod metadata warnings: {r.ModWarnings}").AppendLine($"Orphaned Penumbra entries: {r.OrphanCount}")
             .AppendLine($"Penumbra files queued: {r.PenumbraFileCount}").AppendLine($"Dalamud config included: {r.DalamudIncluded}").AppendLine();
         if (r.JustBackup is { } j)
@@ -35,7 +37,7 @@ public static class ReportRenderer
             if (entries.Count == 0) b.AppendLine("  (none)");
             foreach (var entry in entries) b.AppendLine($"  - {entry}");
         }
-        return b.AppendLine().AppendLine("Note: Post-write .zip payload verification results are recorded in the run log.").ToString();
+        return b.AppendLine().AppendLine("Note: Re-verify this backup against manifest/checksums.json. Post-write .zip payload verification results are recorded in the run log.").ToString();
     }
 
     public static string RestoreGuide()

@@ -60,6 +60,8 @@ internal static class RenderingTests
                 var text = ReportRenderer.Render(report);
                 Assert.True(text.Contains("Generated: 2026-01-02 03:04:05"));
                 Assert.True(text.Contains("Duration (before final zip verification): 1.23s"));
+                Assert.True(text.Contains("Checksum manifest: manifest/checksums.json (SHA-256)"));
+                Assert.True(text.Contains("Re-verify this backup against manifest/checksums.json"));
                 Assert.True(!text.Contains("2569"));
             }
         }
