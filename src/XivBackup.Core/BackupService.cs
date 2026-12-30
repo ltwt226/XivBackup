@@ -63,6 +63,7 @@ public sealed class BackupService
                 inventory = ModInventory.Scan(config.ModsDir, state, Warn, cancellationToken);
                 Text("manifest/mods.md", ManifestRenderer.Markdown(inventory, generated, config.IncludeOrphans));
                 Text("manifest/mods.json", ManifestRenderer.Json(inventory, generated, config.IncludeOrphans));
+                Text(BackupFormat.ModsHtmlEntry, ManifestRenderer.Html(inventory, generated, config.IncludeOrphans));
             }
             if (config.IncludeDalamud && !string.IsNullOrWhiteSpace(config.XIVLauncherDir))
             {

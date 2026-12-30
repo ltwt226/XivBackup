@@ -606,7 +606,13 @@ internal static class EncryptionTests
         Assert.True(log.Contains("Verified encrypted backup:"));
         Assert.True(!log.Contains(password));
         using (var archive = await BackupArchiveReader.OpenAsync(result.ZipPath!, password, default))
+        {
             Assert.True(ReadText(archive.Zip, BackupFormat.ReportEntry).Contains("Encryption: AES-256-GCM"));
+            Assert.True(archive.EntryNames.Contains(BackupFormat.ModsHtmlEntry));
+            Assert.True(ReadText(archive.Zip, BackupFormat.ModsHtmlEntry).Contains("<h1>FFXIV Mod Inventory</h1>"));
+            Assert.True(ChecksumManifest.TryParse(ReadText(archive.Zip, BackupFormat.ChecksumsEntry), out var digests, out _));
+            Assert.True(digests.Any(d => d.Name == BackupFormat.ModsHtmlEntry));
+        }
         Assert.True((await new BackupVerifier().VerifyAsync(result.ZipPath!, password, default)).Outcome == BackupVerificationOutcome.Verified);
     }
 

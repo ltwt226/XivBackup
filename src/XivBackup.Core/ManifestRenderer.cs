@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace XivBackup.Core;
 
-public static class ManifestRenderer
+public static partial class ManifestRenderer
 {
     static string Stamp(DateTime date) => date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     static string Cell(string? s) => (s ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")

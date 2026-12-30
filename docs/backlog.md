@@ -32,6 +32,8 @@ Candidate features discussed on 2026-12-30. Each entry is an idea, not an approv
 
 ## 4. HTML/clickable manifest
 
+**Status:** Implemented — see [the design](superpowers/specs/2026-12-30-html-manifest-design.md).
+
 **What:** Include a self-contained `manifest/mods.html` in the backup alongside `mods.md` and `mods.json`, with clickable website links (and possibly search/filter plus the orphan section).
 
 **Why / current state:** `ManifestRenderer` already renders Markdown and JSON with each mod's name, folder, author, version, website and collections; `Website` is plain text in the Markdown table today.
