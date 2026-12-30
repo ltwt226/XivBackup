@@ -322,6 +322,7 @@ internal static class RenderingTests
         Assert.True(block.Contains("transition:"));
         Assert.True(block.Contains("animation:"));
         Assert.True(block.Contains("@keyframes entry-in"));
+        Assert.True(!block.Contains("outline"));
         string outside = css.Remove(start, block.Length);
         Assert.True(!outside.Contains("transition:") && !outside.Contains("@keyframes"));
         Assert.True(css.Contains("--motion-fast: 140ms"));
