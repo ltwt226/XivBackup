@@ -107,6 +107,9 @@ internal static class Program
             ("History list formats rows and accessible summary", AppPresentationTests.HistoryListFormatsRowsAndAccessibleSummary),
             ("History list selection and empty state", AppPresentationTests.HistoryListSelectionAndEmptyState),
             ("History row palette meets contrast", AppPresentationTests.HistoryRowPaletteMeetsContrast),
+            ("History operation slot cancels and supersedes", AppPresentationTests.HistoryOperationSlotCancelsAndSupersedes),
+            ("History mode switches header controls and layout", AppPresentationTests.HistoryModeSwitchesHeaderControlsAndLayout),
+            ("Retention preference saves only KeepLastBackups", AppPresentationTests.RetentionPreferenceSavesOnlyKeepLastBackups),
         };
         int failed = 0;
         foreach (var (name, run) in tests)

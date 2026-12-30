@@ -36,6 +36,7 @@ internal sealed partial class MainForm : Form
     readonly ThemeButton activityToggle = new() { Text = "Show", Dock = DockStyle.Fill };
     readonly Label activityHint = new() { Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new(8, 0, 8, 0) };
     readonly TableLayoutPanel activityLayout;
+    readonly TableLayoutPanel logLayout;
     TableLayoutPanel? activityBody;
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;
@@ -228,30 +229,35 @@ internal sealed partial class MainForm : Form
         activityLayout.RowStyles.Add(new(SizeType.Percent, 100));
         activityLayout.Resize += (_, _) => UpdateActivityRegion();
         activityPanel.Controls.Add(activityLayout);
-        var activityHeader = Grid(4, 1); activityHeader.Tag = "surface"; activityHeader.Dock = DockStyle.Fill; activityHeader.Margin = Padding.Empty; activityHeader.Padding = new(16, 0, 8, 0); activityHeader.TabIndex = 0;
-        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 120));
+        var activityHeader = Grid(6, 1); activityHeader.Tag = "surface"; activityHeader.Dock = DockStyle.Fill; activityHeader.Margin = Padding.Empty; activityHeader.Padding = new(16, 0, 8, 0); activityHeader.TabIndex = 0;
+        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 140));
         activityHeader.ColumnStyles.Add(new(SizeType.Percent, 100));
-        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 100));
-        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 72));
+        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 92));
+        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 92));
+        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 128));
+        activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 68));
         activityHeader.RowStyles.Add(new(SizeType.Percent, 100));
         activityLayout.Controls.Add(activityHeader, 0, 0);
-        var activityHeading = new Label { Text = "Activity log", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
         BindFont(activityHeading, UiFontRole.Section);
         activityHeader.Controls.Add(activityHeading, 0, 0);
         activityHeader.Controls.Add(activityHint, 1, 0);
         BindFont(openLog, UiFontRole.BodyStrong);
         openLog.AccessibleName = "Open Log"; openLog.Margin = new(4, 6, 4, 6); openLog.TabIndex = 0;
         activityHeader.Controls.Add(openLog, 2, 0);
+        refreshBackups.TabIndex = 1;
+        activityHeader.Controls.Add(refreshBackups, 3, 0);
+        recentBackupsToggle.TabIndex = 2;
+        activityHeader.Controls.Add(recentBackupsToggle, 4, 0);
         BindFont(activityToggle, UiFontRole.BodyStrong);
-        activityToggle.AccessibleName = "Show activity log"; activityToggle.Margin = new(4, 6, 4, 6); activityToggle.TabIndex = 1;
-        activityHeader.Controls.Add(activityToggle, 3, 0);
+        activityToggle.AccessibleName = "Show activity log"; activityToggle.Margin = new(4, 6, 4, 6); activityToggle.TabIndex = 3;
+        activityHeader.Controls.Add(activityToggle, 5, 0);
         activityBody = Grid(1, 2); activityBody.Tag = "surface"; activityBody.Dock = DockStyle.Fill; activityBody.Margin = Padding.Empty; activityBody.TabIndex = 1;
         activityBody.ColumnStyles.Add(new(SizeType.Percent, 100));
         activityBody.RowStyles.Add(new(SizeType.Absolute, 1));
         activityBody.RowStyles.Add(new(SizeType.Percent, 100));
         activityLayout.Controls.Add(activityBody, 0, 1);
         activityBody.Controls.Add(new Panel { Tag = "hairline", Dock = DockStyle.Fill, Margin = Padding.Empty }, 0, 0);
-        var logLayout = Grid(2, 1); logLayout.Tag = "log"; logLayout.Dock = DockStyle.Fill; logLayout.Margin = Padding.Empty; logLayout.Padding = new(12, 8, 6, 8); logLayout.TabIndex = 0;
+        logLayout = Grid(2, 1); logLayout.Tag = "log"; logLayout.Dock = DockStyle.Fill; logLayout.Margin = Padding.Empty; logLayout.Padding = new(12, 8, 6, 8); logLayout.TabIndex = 0;
         logLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
         logLayout.ColumnStyles.Add(new(SizeType.Absolute, 12));
         logLayout.RowStyles.Add(new(SizeType.Percent, 100));
@@ -259,6 +265,7 @@ internal sealed partial class MainForm : Form
         log.TabIndex = 0;
         logLayout.Controls.Add(log, 0, 0);
         logLayout.Controls.Add(new LogScrollBar(log) { Dock = DockStyle.Fill, Margin = Padding.Empty }, 1, 0);
+        InitializeHistoryPanel(activityBody);
 
         BindFont(status, UiFontRole.BodyStrong);
         BindFont(log, UiFontRole.Log);
@@ -384,18 +391,22 @@ internal sealed partial class MainForm : Form
     void SetActivityExpanded(bool expanded)
     {
         activityExpanded = expanded;
-        activityBody!.Visible = expanded;
-        activityHint.Visible = !expanded;
-        activityToggle.Text = expanded ? "Hide" : "Show";
-        activityToggle.AccessibleName = expanded ? "Hide activity log" : "Show activity log";
+        UpdateTogglePresentation();
         UpdateActivityHint();
         UpdateResponsiveLayout();
     }
 
-    void UpdateActivityHint() =>
+    void UpdateActivityHint()
+    {
+        if (recentBackupsMode)
+        {
+            activityHint.Text = historyHintText;
+            return;
+        }
         activityHint.Text = log.TextLength == 0
             ? "Run a backup to see progress and log output."
             : "Show to view the activity log.";
+    }
 
     void UpdateZoomPresentation()
     {
@@ -432,7 +443,10 @@ internal sealed partial class MainForm : Form
         int availableWidth = Math.Max(0, ClientSize.Width - shellLayout.Padding.Horizontal);
         shellLayout.ColumnStyles[1].Width = Math.Min(availableWidth, UiDrawing.Scale(this, UiLayout.MaxContentWidth));
         bool notice = updateRoot is not null && updateRoot.RowStyles[1].Height > 0;
-        var heights = UiLayout.CalculateHeights(ClientSize.Height, notice, activityExpanded, UiLayout.ScaleFactor(DeviceDpi, ZoomPercent));
+        double scale = UiLayout.ScaleFactor(DeviceDpi, ZoomPercent);
+        var heights = recentBackupsMode
+            ? UiLayout.CalculateHistoryHeights(ClientSize.Height, notice, activityExpanded, scale)
+            : UiLayout.CalculateHeights(ClientSize.Height, notice, activityExpanded, scale);
         rootLayout.RowStyles[2].Height = heights.WorkspaceRowHeight;
         rootLayout.RowStyles[4].Height = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight) + heights.LogBodyHeight;
         UpdateActivityRegion();
@@ -440,7 +454,7 @@ internal sealed partial class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); }
+        if (disposing) { historySlot.Dispose(); zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -448,6 +462,7 @@ internal sealed partial class MainForm : Form
     {
         ThemeApplier.Apply(this, palette);
         zoomMenu.ApplyPalette(palette);
+        backupList.ApplyPalette(palette);
         string mode = palette.Name == "Dark" ? "Switch to light mode" : "Switch to dark mode";
         theme.AccessibleName = mode;
         theme.Text = "";
@@ -509,6 +524,7 @@ internal sealed partial class MainForm : Form
     {
         ModsDir = mods.Text.Trim(), XIVLauncherDir = launcher.Text.Trim(), JustBackupDir = justBackup.Text.Trim(),
         OutputDir = output.Text.Trim(), LogDir = config.LogDir, Theme = config.Theme, ZoomPercent = zoomPercent,
+        KeepLastBackups = config.KeepLastBackups,
         IncludeMods = includeMods.Checked, IncludePenumbra = includePenumbra.Checked, IncludeOrphans = includeOrphans.Checked,
         IncludeJustBackup = includeJustBackup.Checked, IncludeDalamud = includeDalamud.Checked
     };

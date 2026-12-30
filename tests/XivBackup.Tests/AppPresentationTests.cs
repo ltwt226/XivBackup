@@ -520,6 +520,130 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task HistoryOperationSlotCancelsAndSupersedes()
+    {
+        using var slot = new HistoryOperationSlot();
+        var (epoch1, source1) = slot.Begin();
+        Assert.True(slot.IsCurrent(epoch1));
+        Assert.True(slot.IsActive);
+        var (epoch2, source2) = slot.Begin();
+        Assert.True(source1.Token.IsCancellationRequested);
+        Assert.True(!slot.IsCurrent(epoch1));
+        Assert.True(slot.IsCurrent(epoch2));
+        slot.Cancel();
+        Assert.True(source2.Token.IsCancellationRequested);
+        Assert.True(!slot.IsCurrent(epoch2));
+        Assert.True(!slot.IsActive);
+        source1.Dispose();
+        source2.Dispose();
+        return Task.CompletedTask;
+    }
+
+    public static Task HistoryModeSwitchesHeaderControlsAndLayout()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        using var form = new MainForm(config, new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        form.ClientSize = new Size(1080, 760);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var update = typeof(MainForm).GetMethod("UpdateResponsiveLayout", flags)!;
+        update.Invoke(form, null);
+        T Field<T>(string name) => (T)typeof(MainForm).GetField(name, flags)!.GetValue(form)!;
+        static bool OwnVisible(Control control)
+        {
+            var stateType = typeof(Control).GetNestedType("States", BindingFlags.NonPublic)!;
+            var getState = typeof(Control).GetMethod("GetState", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            return (bool)getState.Invoke(control, [Enum.Parse(stateType, "Visible")])!;
+        }
+        var heading = Field<Label>("activityHeading");
+        var openLog = Field<ThemeButton>("openLog");
+        var toggle = Field<ThemeButton>("activityToggle");
+        var modeButton = Field<ThemeButton>("recentBackupsToggle");
+        var refresh = Field<ThemeButton>("refreshBackups");
+        var logLayout = Field<TableLayoutPanel>("logLayout");
+        var historyLayout = Field<TableLayoutPanel>("historyLayout");
+        var list = Field<BackupHistoryList>("backupList");
+        var root = Field<TableLayoutPanel>("rootLayout");
+        Assert.Equal("Activity log", heading.Text);
+        Assert.True(OwnVisible(openLog));
+        Assert.True(!OwnVisible(refresh));
+        Assert.True(!OwnVisible(historyLayout));
+        Assert.True(OwnVisible(logLayout));
+        Assert.Equal(576, (int)root.RowStyles[2].Height);
+        Assert.Equal(44, (int)root.RowStyles[4].Height);
+
+        form.ShowRecentBackups();
+        Assert.True(form.RecentBackupsMode);
+        Assert.Equal("Recent backups", heading.Text);
+        Assert.Equal("Activity log", modeButton.Text);
+        Assert.Equal("Back to activity log", modeButton.AccessibleName);
+        Assert.True(OwnVisible(refresh));
+        Assert.True(!OwnVisible(openLog));
+        Assert.Equal("Hide", toggle.Text);
+        Assert.True(toggle.AccessibleName!.Contains("recent backups", StringComparison.OrdinalIgnoreCase));
+        Assert.True(OwnVisible(historyLayout));
+        Assert.True(!OwnVisible(logLayout));
+        Assert.True(OwnVisible(list));
+        update.Invoke(form, null);
+        Assert.Equal(324, (int)root.RowStyles[2].Height);
+        Assert.Equal(44 + 252, (int)root.RowStyles[4].Height);
+
+        form.ShowActivityLog();
+        Assert.True(!form.RecentBackupsMode);
+        Assert.Equal("Activity log", heading.Text);
+        Assert.Equal("Recent backups", modeButton.Text);
+        Assert.Equal("Open recent backups", modeButton.AccessibleName);
+        Assert.True(OwnVisible(openLog));
+        Assert.True(!OwnVisible(refresh));
+        Assert.True(OwnVisible(logLayout));
+        Assert.True(!OwnVisible(historyLayout));
+        update.Invoke(form, null);
+        Assert.Equal(432, (int)root.RowStyles[2].Height);
+        Assert.Equal(44 + 144, (int)root.RowStyles[4].Height);
+        return Task.CompletedTask;
+    }
+
+    public static Task RetentionPreferenceSavesOnlyKeepLastBackups()
+    {
+        using var temp = new TempDirectory();
+        var initial = BackupConfig.Defaults(temp.Path);
+        initial.ModsDir = @"D:\SavedMods";
+        initial.Theme = "System";
+        ConfigStore.Save(temp.Path, initial);
+        var config = ConfigStore.Load(temp.Path);
+        using var form = new MainForm(config, new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var mods = (TextBox)typeof(MainForm).GetField("mods", flags)!.GetValue(form)!;
+        var field = (TextBox)typeof(MainForm).GetField("keepLastBackups", flags)!.GetValue(form)!;
+        mods.Text = @"D:\UnsavedTyping";
+        form.SetKeepLastBackups(5);
+        Assert.Equal(5, config.KeepLastBackups);
+        Assert.Equal("5", field.Text);
+        var saved = ConfigStore.Load(temp.Path);
+        Assert.Equal(5, saved.KeepLastBackups);
+        Assert.Equal("System", saved.Theme);
+        Assert.Equal(@"D:\SavedMods", saved.ModsDir);
+        var readConfig = (BackupConfig)typeof(MainForm).GetMethod("ReadConfig", flags)!.Invoke(form, null)!;
+        Assert.Equal(5, readConfig.KeepLastBackups);
+        field.Text = "abc";
+        form.CommitRetentionInput();
+        Assert.Equal("5", field.Text);
+        field.Text = "-2";
+        form.CommitRetentionInput();
+        Assert.Equal("5", field.Text);
+        field.Text = "7";
+        form.CommitRetentionInput();
+        Assert.Equal(7, config.KeepLastBackups);
+        Assert.Equal(7, ConfigStore.Load(temp.Path).KeepLastBackups);
+        form.SetKeepLastBackups(-3);
+        Assert.Equal(0, config.KeepLastBackups);
+        Assert.Equal("0", field.Text);
+        Assert.Equal(0, ConfigStore.Load(temp.Path).KeepLastBackups);
+        return Task.CompletedTask;
+    }
+
     static double Contrast(Color a, Color b)
     {
         double first = Luminance(a), second = Luminance(b);
