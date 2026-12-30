@@ -534,6 +534,10 @@ internal sealed partial class MainForm : Form
         var snapshot = ReadConfig();
         try { ConfigStore.Save(dataDir, snapshot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { MessageBox.Show(this, ex.Message, "Cannot save settings", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        historySlot.Cancel();
+        verifyingBackup = false;
+        historyBusy = false;
+        if (recentBackupsMode) ShowActivityLog();
         SetActivityExpanded(true);
         log.Clear(); lastLog = lastZip = ""; openLog.Enabled = false; run.Enabled = false;
         ShowBackupProgress(true);
@@ -546,6 +550,7 @@ internal sealed partial class MainForm : Form
         {
             active = Task.Run(() => service.RunAsync(snapshot, overrideFile, updates, token, line => ((IProgress<string>)lines).Report(line)), token);
             RefreshUpdateActions();
+            UpdateHistoryActions();
             var result = await active;
             lastLog = result.LogPath ?? ""; lastZip = result.ZipPath ?? "";
             progress.SetState(false, result.ExitCode != 2);
@@ -560,6 +565,8 @@ internal sealed partial class MainForm : Form
             if (progress.Running) progress.SetState(false);
             ShowBackupProgress(false);
             RefreshUpdateActions(); openLog.Enabled = File.Exists(lastLog);
+            UpdateHistoryActions();
+            if (recentBackupsMode && IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
         }
     }
     async void OnClosing(object? sender, FormClosingEventArgs e)

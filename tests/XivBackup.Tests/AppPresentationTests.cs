@@ -1,5 +1,7 @@
 using System.Drawing;
+using System.IO.Compression;
 using System.Reflection;
+using System.Text;
 using System.Windows.Forms;
 using XivBackup.App;
 using XivBackup.Core;
@@ -641,6 +643,27 @@ internal static class AppPresentationTests
         Assert.Equal(0, config.KeepLastBackups);
         Assert.Equal("0", field.Text);
         Assert.Equal(0, ConfigStore.Load(temp.Path).KeepLastBackups);
+        return Task.CompletedTask;
+    }
+
+    public static Task ExtractReportToTempWritesReportText()
+    {
+        using var temp = new TempDirectory();
+        var zipPath = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-29_091000.zip");
+        using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry("manifest/backup-report.txt");
+            using var stream = entry.Open();
+            var bytes = Encoding.UTF8.GetBytes("Report body");
+            stream.Write(bytes);
+        }
+        var reportPath = MainForm.ExtractReportToTemp(zipPath);
+        Assert.True(File.Exists(reportPath) && File.ReadAllText(reportPath) == "Report body");
+        var bad = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-28_091000.zip");
+        File.WriteAllText(bad, "not a zip");
+        bool threw = false;
+        try { MainForm.ExtractReportToTemp(bad); } catch (InvalidDataException) { threw = true; }
+        Assert.True(threw);
         return Task.CompletedTask;
     }
 

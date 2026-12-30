@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
+using System.Text;
 using XivBackup.Core;
 
 namespace XivBackup.App;
@@ -22,7 +25,7 @@ internal sealed partial class MainForm
     readonly Dictionary<string, CachedVerification> verificationCache = new(StringComparer.OrdinalIgnoreCase);
     IReadOnlyList<BackupHistoryEntry> historyEntries = [];
     string historyHintText = "";
-    bool recentBackupsMode, historyBusy;
+    bool recentBackupsMode, verifyingBackup, historyBusy;
 
     internal bool RecentBackupsMode => recentBackupsMode;
     internal int KeepLastBackups => config.KeepLastBackups;
@@ -132,6 +135,9 @@ internal sealed partial class MainForm
 
     internal void ShowRecentBackups()
     {
+        historySlot.Cancel();
+        verifyingBackup = false;
+        historyBusy = false;
         recentBackupsMode = true;
         SetActivityExpanded(true);
         UpdateLowerPanelPresentation();
@@ -141,6 +147,7 @@ internal sealed partial class MainForm
     internal void ShowActivityLog()
     {
         historySlot.Cancel();
+        verifyingBackup = false;
         historyBusy = false;
         recentBackupsMode = false;
         UpdateLowerPanelPresentation();
@@ -215,6 +222,7 @@ internal sealed partial class MainForm
     async Task RefreshHistoryAsync()
     {
         if (IsDisposed || Disposing || !IsHandleCreated) return;
+        verifyingBackup = false;
         historyBusy = false;
         var (epoch, source) = historySlot.Begin();
         var token = source.Token;
@@ -287,10 +295,12 @@ internal sealed partial class MainForm
         bool selected = backupList.SelectedRow is not null;
         bool backupActive = active is not null;
         bool opActive = historySlot.IsActive;
-        verifyBackup.Enabled = selected && !opActive && !backupActive;
-        deleteBackup.Enabled = selected && !opActive && !backupActive;
-        openReport.Enabled = selected && !historyBusy;
-        revealBackup.Enabled = selected && !historyBusy;
+        bool scanning = opActive && !verifyingBackup && !historyBusy;
+        bool canModify = selected && !opActive && !backupActive;
+        verifyBackup.Enabled = canModify;
+        deleteBackup.Enabled = canModify;
+        openReport.Enabled = selected && !historyBusy && !scanning;
+        revealBackup.Enabled = selected && !historyBusy && !scanning;
         bool cleanupEligible = false;
         string folder = output.Text.Trim();
         if (!opActive && !backupActive && config.KeepLastBackups > 0 && !string.IsNullOrWhiteSpace(folder))
@@ -301,9 +311,219 @@ internal sealed partial class MainForm
         cleanUpBackups.Enabled = cleanupEligible;
     }
 
-    Task VerifySelectedBackupAsync() => Task.CompletedTask;
-    Task OpenSelectedReportAsync() => Task.CompletedTask;
-    void RevealSelectedBackup() { }
-    void DeleteSelectedBackup() { }
-    Task CleanUpNowAsync() => Task.CompletedTask;
+    void RebuildHistoryRows(string? selectPath)
+    {
+        var rows = historyEntries.Select(entry => new BackupHistoryListRow(entry,
+            verificationCache.TryGetValue(entry.Path, out var cached) ? cached.Result : null)).ToList();
+        backupList.SetRows(rows, "No backups found in this output folder.");
+        if (!string.IsNullOrEmpty(selectPath)) backupList.SelectPath(selectPath);
+        UpdateHistoryActions();
+    }
+
+    async Task VerifySelectedBackupAsync()
+    {
+        if (active is not null || historySlot.IsActive) return;
+        if (backupList.SelectedRow is not { } row) return;
+        string path = row.Entry.Path;
+        string fileName = row.Entry.FileName;
+        (long Length, long Ticks)? fingerprint = null;
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.Exists) fingerprint = (info.Length, info.LastWriteTimeUtc.Ticks);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        verifyingBackup = true;
+        historyBusy = false;
+        var (epoch, source) = historySlot.Begin();
+        var token = source.Token;
+        UpdateHistoryActions();
+        SetStatus("Running", $"Verifying {fileName}...");
+        try
+        {
+            var result = await Task.Run(() => new BackupVerifier().VerifyAsync(path, token), token);
+            if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return;
+            if (fingerprint is { } fp) verificationCache[path] = new CachedVerification(fp.Length, fp.Ticks, result);
+            RebuildHistoryRows(backupList.SelectedPath ?? path);
+            if (result.Outcome == BackupVerificationOutcome.Failed)
+            {
+                SetStatus("Failed", result.Summary);
+                MessageBox.Show(this, string.Join(Environment.NewLine, result.Problems), "Backup verification failed",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else SetStatus("Success", result.Summary);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested && historySlot.IsCurrent(epoch) && !IsDisposed && !Disposing)
+            {
+                SetStatus("Failed", ex.Message);
+                MessageBox.Show(this, ex.Message, "Backup verification failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            bool current = historySlot.IsCurrent(epoch);
+            source.Dispose();
+            historySlot.Complete(epoch);
+            if (current)
+            {
+                verifyingBackup = false;
+                UpdateHistoryActions();
+            }
+        }
+    }
+
+    internal static string ExtractReportToTemp(string zipPath)
+    {
+        string text;
+        try
+        {
+            using var zip = ZipFile.OpenRead(zipPath);
+            var entry = zip.Entries.FirstOrDefault(e => e.FullName == BackupFormat.ReportEntry)
+                ?? throw new InvalidDataException("This backup has no manifest/backup-report.txt.");
+            using var stream = entry.Open();
+            using var reader = new StreamReader(stream, Encoding.UTF8, true);
+            text = reader.ReadToEnd();
+        }
+        catch (InvalidDataException) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            throw new InvalidDataException("Cannot read backup report: " + ex.Message, ex);
+        }
+        string directory = Path.Combine(Path.GetTempPath(), "XivBackup", "reports");
+        Directory.CreateDirectory(directory);
+        string reportPath = Path.Combine(directory, Path.GetFileNameWithoutExtension(zipPath) + "-backup-report.txt");
+        File.WriteAllText(reportPath, text);
+        return reportPath;
+    }
+
+    async Task OpenSelectedReportAsync()
+    {
+        if (backupList.SelectedRow is not { } row) return;
+        string path = row.Entry.Path;
+        if (!File.Exists(path))
+        {
+            SetStatus("Failed", "The backup file no longer exists.");
+            MessageBox.Show(this, "The backup file no longer exists.", "Cannot open report",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
+            return;
+        }
+        try
+        {
+            string reportPath = await Task.Run(() => ExtractReportToTemp(path));
+            if (IsDisposed || Disposing) return;
+            OpenPath(reportPath);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            if (IsDisposed || Disposing) return;
+            SetStatus("Failed", ex.Message);
+            MessageBox.Show(this, ex.Message, "Cannot open report", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    void RevealSelectedBackup()
+    {
+        if (backupList.SelectedRow is not { } row) return;
+        string path = row.Entry.Path;
+        if (!File.Exists(path))
+        {
+            SetStatus("Failed", "The backup file no longer exists.");
+            MessageBox.Show(this, "The backup file no longer exists.", "XivBackup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
+            return;
+        }
+        var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+        start.ArgumentList.Add("/select," + path);
+        try { Process.Start(start); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        {
+            SetStatus("Failed", ex.Message);
+            MessageBox.Show(this, ex.Message, "XivBackup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    void DeleteSelectedBackup()
+    {
+        if (active is not null || historySlot.IsActive) return;
+        if (backupList.SelectedRow is not { } row) return;
+        string path = row.Entry.Path;
+        string fileName = row.Entry.FileName;
+        if (MessageBox.Show(this, $"Delete {fileName}? This cannot be undone.", "Delete backup",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        try
+        {
+            File.Delete(path);
+            SetStatus("Success", $"Deleted {fileName}.");
+            if (IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("Failed", ex.Message);
+            MessageBox.Show(this, ex.Message, "Delete backup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
+        }
+    }
+
+    async Task CleanUpNowAsync()
+    {
+        if (active is not null || historySlot.IsActive) return;
+        int keep = config.KeepLastBackups;
+        string folder = output.Text.Trim();
+        if (keep <= 0 || string.IsNullOrWhiteSpace(folder)) return;
+        verifyingBackup = false;
+        historyBusy = true;
+        var (epoch, source) = historySlot.Begin();
+        var token = source.Token;
+        UpdateHistoryActions();
+        bool refresh = false;
+        try
+        {
+            var plan = await Task.Run(() => BackupRetention.Plan(folder, keep), token);
+            if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return;
+            if (plan.Count == 0)
+            {
+                refresh = true;
+                return;
+            }
+            string message = $"Delete {plan.Count} old backup{(plan.Count == 1 ? "" : "s")}, keeping the newest {keep}?";
+            if (MessageBox.Show(this, message, "Clean up backups", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+            var result = await Task.Run(() => BackupRetention.Prune(folder, keep), token);
+            if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return;
+            string removed = result.Deleted.Count == 1 ? "1 old backup" : $"{result.Deleted.Count} old backups";
+            if (result.Failures.Count > 0)
+            {
+                SetStatus("Warnings", $"Removed {removed}; {result.Failures.Count} could not be removed.");
+                MessageBox.Show(this, string.Join(Environment.NewLine, result.Failures), "Clean up backups",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else SetStatus("Success", $"Removed {removed}.");
+            refresh = true;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            if (historySlot.IsCurrent(epoch) && !IsDisposed && !Disposing)
+            {
+                SetStatus("Failed", ex.Message);
+                MessageBox.Show(this, ex.Message, "Clean up backups", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            bool current = historySlot.IsCurrent(epoch);
+            source.Dispose();
+            historySlot.Complete(epoch);
+            if (current)
+            {
+                historyBusy = false;
+                UpdateHistoryActions();
+                if (refresh && IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
+            }
+        }
+    }
 }

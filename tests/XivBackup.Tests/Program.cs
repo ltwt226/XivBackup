@@ -110,6 +110,7 @@ internal static class Program
             ("History operation slot cancels and supersedes", AppPresentationTests.HistoryOperationSlotCancelsAndSupersedes),
             ("History mode switches header controls and layout", AppPresentationTests.HistoryModeSwitchesHeaderControlsAndLayout),
             ("Retention preference saves only KeepLastBackups", AppPresentationTests.RetentionPreferenceSavesOnlyKeepLastBackups),
+            ("Extract report to temp writes report text", AppPresentationTests.ExtractReportToTempWritesReportText),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
