@@ -29,11 +29,12 @@ internal sealed partial class MainForm : Form
     bool closing, allowClose;
 
     public MainForm(BackupConfig config, BackupService service, string dataDir, UpdateChecker? checker = null,
-        Version? currentVersion = null, Func<string, bool>? launchInstaller = null)
+        Version? currentVersion = null, Func<string, bool>? launchInstaller = null, Func<bool?>? isWindowsDark = null)
     {
         this.config = config; this.service = service; this.dataDir = dataDir;
         InitializeUpdateServices(checker, currentVersion, launchInstaller);
-        palette = ThemePalette.For(config.Theme);
+        var readWindowsTheme = isWindowsDark ?? new Func<bool?>(WindowsTheme.IsDarkAppTheme);
+        palette = ThemePalette.For(ThemeResolver.Resolve(config.Theme, readWindowsTheme));
         Text = "XivBackup"; ClientSize = new(1080, 760); MinimumSize = new(920, 720);
         StartPosition = FormStartPosition.CenterScreen; Font = new("Segoe UI", 9.5f);
         AutoScaleMode = AutoScaleMode.Font;
@@ -190,7 +191,7 @@ internal sealed partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ThemeApplier.TitleBar(this, palette?.Name == "Dark"); }
     void ToggleTheme()
     {
-        config.Theme = palette.Name == "Dark" ? "Light" : "Dark";
+        config.Theme = ThemeResolver.Toggle(palette.Name);
         palette = ThemePalette.For(config.Theme); ApplyTheme();
         try { var saved = ConfigStore.Load(dataDir); saved.Theme = config.Theme; ConfigStore.Save(dataDir, saved); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.AppendText($"[WARN] Cannot save theme: {ex.Message}\r\n"); }

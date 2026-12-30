@@ -41,4 +41,4 @@ Read the status and log. Check that the output folder is writable and has enough
 
 ### How are settings and themes saved?
 
-The installed app uses `%LOCALAPPDATA%\XivBackup`. Portable copies use the executable folder unless launched with `--data-dir`. Starting with no saved preference uses light mode. The theme button saves your choice for the next launch. Other path and content selections are saved when you start a backup.
+The installed app uses `%LOCALAPPDATA%\XivBackup`. Portable copies use the executable folder unless launched with `--data-dir`. With no saved preference, XivBackup follows the Windows app theme on each launch and falls back to light mode if Windows' setting cannot be read. The theme button saves an explicit light or dark choice for the next launch. Other path and content selections are saved when you start a backup.

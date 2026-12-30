@@ -42,7 +42,7 @@ A manual workflow run produces an artifact only. The in-app checker reads the la
 
 ## Theme behavior
 
-The default theme is light. Switching themes saves the choice in `config.json` immediately, without saving other unsaved edits. The app does not currently detect the Windows app theme on first launch or follow later Windows theme changes. A possible future improvement is to use the Windows app theme when no preference has been saved, then retain explicit user choices.
+A new config stores `Theme: "System"`. On each launch, `System` resolves to the Windows app theme from `AppsUseLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` (`0` = dark, `1` = light), falling back to light when it is unavailable or unexpected. Switching themes saves an explicit `Light` or `Dark` choice in `config.json` immediately, without saving other unsaved edits. Saving settings during a backup preserves `System`, so the next launch checks Windows again. The app does not follow Windows theme changes while open.
 
 ## Tests
 

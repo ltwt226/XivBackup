@@ -15,8 +15,8 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         string? scenario = args.FirstOrDefault() ?? ChooseScenario();
         if (scenario is null) return;
-        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum"))
-            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup or minimum.");
+        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark"))
+            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum or system-dark.");
         var directory = Directory.CreateTempSubdirectory("XivBackupUiSmoke-");
         try
         {
@@ -38,7 +38,7 @@ internal static class Program
                     File.Delete(path);
                     Directory.Delete(Path.GetDirectoryName(path)!);
                     return true;
-                });
+                }, isWindowsDark: () => scenario == "system-dark");
             if (scenario == "minimum") form.Size = form.MinimumSize;
             Application.Run(form);
         }
@@ -60,7 +60,7 @@ internal static class Program
             StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false };
         var choices = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 16, Top = 38, Width = 308 };
-        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum"]);
+        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark"]);
         choices.SelectedIndex = 0;
         var start = new Button { Text = "Start", DialogResult = DialogResult.OK, Left = 234, Top = 80, Width = 90 };
         form.Controls.Add(new Label { Text = "Simulated release scenario", Left = 16, Top = 14, AutoSize = true });
