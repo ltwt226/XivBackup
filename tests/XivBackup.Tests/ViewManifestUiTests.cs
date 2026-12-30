@@ -19,6 +19,80 @@ internal static class ViewManifestUiTests
         if (!value) throw new Exception(message);
     }
 
+    static T Field<T>(MainForm form, string name) =>
+        (T)typeof(MainForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+
+    static void SetField(MainForm form, string name, object? value) =>
+        typeof(MainForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(form, value);
+
+    static void RunSync(Func<Task> action) => Task.Run(action).GetAwaiter().GetResult();
+
+    static MainForm CreateForm(TempDirectory temp)
+    {
+        var config = BackupConfig.Defaults(temp.Path);
+        config.OutputDir = temp.Path;
+        return new MainForm(config, new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+    }
+
+    static void SelectRow(MainForm form, string zipPath, bool encrypted = false)
+    {
+        var list = Field<BackupHistoryList>(form, "backupList");
+        list.SetRows([new BackupHistoryListRow(Entry(zipPath, encrypted), null)], "empty");
+        typeof(MainForm).GetMethod("UpdateHistoryActions", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(form, null);
+    }
+
+    static bool ConflictActionsDisabled(MainForm form)
+    {
+        foreach (string name in new[]
+        {
+            "viewManifest", "openReport", "refreshBackups", "verifyBackup", "decryptBackup",
+            "revealBackup", "deleteBackup", "cleanUpBackups", "run", "compareRestore"
+        })
+            if (Field<ThemeButton>(form, name).Enabled) return false;
+        return true;
+    }
+
+    static bool PumpUntil(Func<bool> condition, int timeoutMs = 10000)
+    {
+        long deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition() && Environment.TickCount64 < deadline)
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+        return condition();
+    }
+
+    static bool Complete(Task<bool> task, int timeoutMs = 10000)
+    {
+        if (!PumpUntil(() => task.IsCompleted, timeoutMs))
+            throw new Exception("Timed out waiting for manifest flow");
+        if (task.IsFaulted) throw task.Exception!;
+        return task.Result;
+    }
+
+    static T WithUiContext<T>(Func<T> action)
+    {
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        try { return action(); }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+    }
+
+    static bool RunFlow(Func<Task<bool>> start) => WithUiContext(() => Complete(start()));
+
+    static void CleanupManifest(string zipPath)
+    {
+        try
+        {
+            string? directory = Path.GetDirectoryName(BackupArchiveExtractor.ManifestTempPath(zipPath));
+            if (directory is not null && Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     public static Task ViewManifestButtonConfiguredAndFitsAtZoomAndMinimumSize()
     {
         var previousContext = SynchronizationContext.Current;
@@ -149,6 +223,216 @@ internal static class ViewManifestUiTests
         refresh.Invoke(form, null);
         Assert.True(viewManifest.Enabled);
         Assert.True(run.Enabled && compare.Enabled);
+        return Task.CompletedTask;
+    }
+
+    public static Task SelectedBackupWithoutManifestShowsMessageAndDoesNotOpen()
+    {
+        using var temp = new TempDirectory();
+        string zip = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-30_130000.zip");
+        RunSync(() => TestBackups.WriteAsync(zip, TestBackups.Text("RESTORE.md", "restore")));
+        using var form = CreateForm(temp);
+        SelectRow(form, zip);
+        string? opened = null, errorTitle = null, errorMessage = null;
+        bool result = RunFlow(() => form.StartSelectedManifestAsync(
+            openPath: path => opened = path,
+            showError: (title, message) => { errorTitle = title; errorMessage = message; }));
+        Assert.True(!result);
+        Assert.True(opened is null);
+        Assert.Equal("Cannot view manifest", errorTitle);
+        Assert.Equal(BackupArchiveExtractor.MissingManifestMessage, errorMessage);
+        Assert.Equal(BackupArchiveExtractor.MissingManifestMessage, Field<Label>(form, "status").Text);
+        Assert.Equal("Failed", Field<string>(form, "statusKind"));
+        Assert.True(!File.Exists(BackupArchiveExtractor.ManifestTempPath(zip)));
+        Assert.True(!Field<bool>(form, "manifestBusy"));
+        Assert.True(!Field<HistoryOperationSlot>(form, "historySlot").IsActive);
+        return Task.CompletedTask;
+    }
+
+    public static Task EncryptedManifestPromptsRetriesWrongPasswordAndOpensHtml()
+    {
+        using var temp = new TempDirectory();
+        string zip = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-30_130001.zip");
+        RunSync(() => TestBackups.WriteEncryptedAsync(zip, "correct-pass",
+            TestBackups.Text(BackupFormat.ModsHtmlEntry, "<html>encrypted</html>")));
+        using var form = CreateForm(temp);
+        SelectRow(form, zip, encrypted: true);
+        var errors = new List<string?>();
+        string? opened = null, errorTitle = null, errorMessage = null;
+        bool busyChecked = false;
+        try
+        {
+            bool result = RunFlow(() => form.StartSelectedManifestAsync(
+                promptPassword: (title, message, accept, error) =>
+                {
+                    Assert.Equal("View encrypted manifest", title);
+                    Assert.True(message.Contains("FFXIV-Backup-2026-12-30_130001.zip", StringComparison.Ordinal));
+                    Assert.Equal("View manifest", accept);
+                    errors.Add(error);
+                    if (errors.Count == 1)
+                    {
+                        busyChecked = ConflictActionsDisabled(form);
+                        return "wrong-pass";
+                    }
+                    return "correct-pass";
+                },
+                openPath: path => opened = path,
+                showError: (title, message) => { errorTitle = title; errorMessage = message; }));
+
+            Assert.True(result);
+            Assert.True(busyChecked);
+            Assert.Equal(2, errors.Count);
+            Assert.True(errors[0] is null);
+            Assert.Equal(BackupPasswordException.DefaultMessage, errors[1]);
+            Assert.Equal(BackupArchiveExtractor.ManifestTempPath(zip), opened);
+            Assert.True(opened is not null && File.ReadAllText(opened).Contains("<html>encrypted</html>", StringComparison.Ordinal));
+            Assert.True(opened is not null && !Directory.EnumerateFiles(Path.GetDirectoryName(opened)!, "*.tmp").Any());
+            Assert.True(errorTitle is null && errorMessage is null);
+            string statusText = Field<Label>(form, "status").Text;
+            string logText = Field<TextBox>(form, "log").Text;
+            Assert.True(!statusText.Contains("wrong-pass", StringComparison.Ordinal) &&
+                !statusText.Contains("correct-pass", StringComparison.Ordinal));
+            Assert.True(!logText.Contains("wrong-pass", StringComparison.Ordinal) &&
+                !logText.Contains("correct-pass", StringComparison.Ordinal));
+            Assert.True(!Field<bool>(form, "manifestBusy"));
+            Assert.True(!Field<HistoryOperationSlot>(form, "historySlot").IsActive);
+        }
+        finally { CleanupManifest(zip); }
+        return Task.CompletedTask;
+    }
+
+    public static Task EncryptedManifestPromptCancelAndModeSwitchSuppressOpen()
+    {
+        using var temp = new TempDirectory();
+        string zip = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-30_130002.zip");
+        RunSync(() => TestBackups.WriteEncryptedAsync(zip, "correct-pass",
+            TestBackups.Text(BackupFormat.ModsHtmlEntry, "<html>encrypted</html>")));
+        try
+        {
+            using (var form = CreateForm(temp))
+            {
+                SelectRow(form, zip, encrypted: true);
+                int prompts = 0;
+                string? opened = null, errorTitle = null, errorMessage = null;
+                bool result = RunFlow(() => form.StartSelectedManifestAsync(
+                    promptPassword: (_, _, _, _) => { prompts++; return null; },
+                    openPath: path => opened = path,
+                    showError: (title, message) => { errorTitle = title; errorMessage = message; }));
+                Assert.True(!result);
+                Assert.Equal(1, prompts);
+                Assert.True(opened is null && errorTitle is null && errorMessage is null);
+                Assert.True(!File.Exists(BackupArchiveExtractor.ManifestTempPath(zip)));
+                Assert.True(!Field<bool>(form, "manifestBusy"));
+                Assert.True(!Field<HistoryOperationSlot>(form, "historySlot").IsActive);
+            }
+
+            using (var form = CreateForm(temp))
+            {
+                SelectRow(form, zip, encrypted: true);
+                int prompts = 0;
+                string? opened = null, errorTitle = null, errorMessage = null;
+                bool result = RunFlow(() => form.StartSelectedManifestAsync(
+                    promptPassword: (_, _, _, _) =>
+                    {
+                        prompts++;
+                        form.ShowActivityLog();
+                        return "correct-pass";
+                    },
+                    openPath: path => opened = path,
+                    showError: (title, message) => { errorTitle = title; errorMessage = message; }));
+                Assert.True(!result);
+                Assert.Equal(1, prompts);
+                Assert.True(opened is null && errorTitle is null && errorMessage is null);
+                Assert.True(!File.Exists(BackupArchiveExtractor.ManifestTempPath(zip)));
+                Assert.True(!Field<bool>(form, "manifestBusy"));
+                Assert.True(!Field<HistoryOperationSlot>(form, "historySlot").IsActive);
+            }
+        }
+        finally { CleanupManifest(zip); }
+        return Task.CompletedTask;
+    }
+
+    public static Task MissingOrCorruptManifestBackupShowsFriendlyError()
+    {
+        using var temp = new TempDirectory();
+        string missing = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-30_130003.zip");
+        using (var form = CreateForm(temp))
+        {
+            SelectRow(form, missing);
+            string? opened = null, errorTitle = null, errorMessage = null;
+            bool result = RunFlow(() => form.StartSelectedManifestAsync(
+                openPath: path => opened = path,
+                showError: (title, message) => { errorTitle = title; errorMessage = message; }));
+            Assert.True(!result);
+            Assert.True(opened is null);
+            Assert.Equal("Cannot view manifest", errorTitle);
+            Assert.Equal("The backup file no longer exists.", errorMessage);
+            Assert.Equal("Failed", Field<string>(form, "statusKind"));
+            Assert.True(!Field<bool>(form, "manifestBusy"));
+            Assert.True(!Field<HistoryOperationSlot>(form, "historySlot").IsActive);
+        }
+
+        string bad = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-30_130004.zip");
+        File.WriteAllText(bad, "not a zip");
+        using (var form = CreateForm(temp))
+        {
+            SelectRow(form, bad);
+            string? opened = null, errorTitle = null, errorMessage = null;
+            bool result = RunFlow(() => form.StartSelectedManifestAsync(
+                openPath: path => opened = path,
+                showError: (title, message) => { errorTitle = title; errorMessage = message; }));
+            Assert.True(!result);
+            Assert.True(opened is null);
+            Assert.Equal("Cannot view manifest", errorTitle);
+            Assert.True(errorMessage is not null && errorMessage.StartsWith("Cannot open archive:", StringComparison.Ordinal));
+            Assert.Equal(errorMessage, Field<Label>(form, "status").Text);
+            Assert.Equal("Failed", Field<string>(form, "statusKind"));
+            Assert.True(!File.Exists(BackupArchiveExtractor.ManifestTempPath(bad)));
+            Assert.True(!Field<bool>(form, "manifestBusy"));
+            Assert.True(!Field<HistoryOperationSlot>(form, "historySlot").IsActive);
+        }
+        return Task.CompletedTask;
+    }
+
+    public static Task ClosingCancelsInFlightManifestAndWaitsForCleanup()
+    {
+        using var temp = new TempDirectory();
+        string zip = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-30_130005.zip");
+        RunSync(() => TestBackups.WriteAsync(zip, TestBackups.Text(BackupFormat.ModsHtmlEntry, "<html>close</html>")));
+        using var form = CreateForm(temp);
+        SelectRow(form, zip);
+        _ = form.Handle;
+        var started = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        string? opened = null, errorTitle = null, errorMessage = null;
+        Func<string, string?, CancellationToken, Task<string>> extract = async (_, _, token) =>
+        {
+            started.Set();
+            await Task.Run(() => release.Wait(5000));
+            token.ThrowIfCancellationRequested();
+            return BackupArchiveExtractor.ManifestTempPath(zip);
+        };
+        WithUiContext(() =>
+        {
+            var task = form.StartSelectedManifestAsync(
+                openPath: path => opened = path,
+                showError: (title, message) => { errorTitle = title; errorMessage = message; },
+                extract: extract);
+            Assert.True(started.Wait(3000));
+            Assert.True(Field<Task?>(form, "manifestWork") is not null);
+            var args = new FormClosingEventArgs(CloseReason.UserClosing, false);
+            typeof(MainForm).GetMethod("OnClosing", BindingFlags.Instance | BindingFlags.NonPublic, null,
+                [typeof(object), typeof(FormClosingEventArgs)], null)!.Invoke(form, [form, args]);
+            Assert.True(args.Cancel);
+            Assert.True(!Field<bool>(form, "allowClose"));
+            Assert.True(Field<Task?>(form, "manifestWork") is not null);
+            release.Set();
+            Assert.True(PumpUntil(() => Field<bool>(form, "allowClose") && task.IsCompleted, 5000));
+            Assert.True(!Complete(task));
+            return true;
+        });
+        Assert.True(opened is null && errorTitle is null && errorMessage is null);
+        Assert.True(!File.Exists(BackupArchiveExtractor.ManifestTempPath(zip)));
         return Task.CompletedTask;
     }
 }

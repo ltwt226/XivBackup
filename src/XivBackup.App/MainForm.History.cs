@@ -29,6 +29,7 @@ internal sealed partial class MainForm
     IReadOnlyList<BackupHistoryEntry> historyEntries = [];
     string historyHintText = "";
     bool recentBackupsMode, verifyingBackup, historyBusy, manifestBusy = false;
+    Task? manifestWork;
     string? statusBeforeVerifyKind, statusBeforeVerifyText;
 
     internal bool RecentBackupsMode => recentBackupsMode;
@@ -127,6 +128,7 @@ internal sealed partial class MainForm
 
         verifyBackup.Click += async (_, _) => await VerifySelectedBackupAsync();
         openReport.Click += async (_, _) => await OpenSelectedReportAsync();
+        viewManifest.Click += async (_, _) => await StartSelectedManifestAsync();
         decryptBackup.Click += async (_, _) => await DecryptSelectedBackupAsync();
         revealBackup.Click += (_, _) => RevealSelectedBackup();
         deleteBackup.Click += (_, _) => DeleteSelectedBackup();
@@ -464,6 +466,116 @@ internal sealed partial class MainForm
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { cleanupEligible = false; }
         }
         cleanUpBackups.Enabled = cleanupEligible;
+    }
+
+    internal Task<bool> StartSelectedManifestAsync(
+        Func<string, string, string, string?, string?>? promptPassword = null,
+        Action<string>? openPath = null,
+        Action<string, string>? showError = null,
+        Func<string, string?, CancellationToken, Task<string>>? extract = null)
+    {
+        if (manifestWork is not null) return Task.FromResult(false);
+        var task = OpenSelectedManifestAsync(promptPassword, openPath, showError, extract);
+        manifestWork = task;
+        _ = TrackManifestAsync(task);
+        return task;
+    }
+
+    async Task TrackManifestAsync(Task<bool> task)
+    {
+        try { await task; }
+        catch (Exception) { }
+        finally
+        {
+            if (ReferenceEquals(manifestWork, task)) manifestWork = null;
+        }
+    }
+
+    async Task<bool> OpenSelectedManifestAsync(
+        Func<string, string, string, string?, string?>? promptPassword,
+        Action<string>? openPath,
+        Action<string, string>? showError,
+        Func<string, string?, CancellationToken, Task<string>>? extract)
+    {
+        if (active is not null || installFlow || closing || manifestBusy || historySlot.IsActive) return false;
+        if (backupList.SelectedRow is not { } row) return false;
+        string path = row.Entry.Path;
+        string fileName = row.Entry.FileName;
+        bool encrypted = row.Entry.Encrypted;
+        var prompt = promptPassword ?? ((title, message, accept, error) => PromptArchivePassword(title, message, accept, error));
+        var open = openPath ?? (pathValue => OpenPath(pathValue));
+        var reportError = showError ?? ((title, message) => MessageBox.Show(this, message, title,
+            MessageBoxButtons.OK, MessageBoxIcon.Warning));
+        if (!File.Exists(path))
+        {
+            const string missing = "The backup file no longer exists.";
+            SetStatus("Failed", missing);
+            reportError("Cannot view manifest", missing);
+            if (IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
+            return false;
+        }
+
+        manifestBusy = true;
+        UpdateHistoryActions();
+        RefreshUpdateActions();
+        var (epoch, source) = historySlot.Begin();
+        var token = source.Token;
+        string? passwordError = null;
+        try
+        {
+            while (true)
+            {
+                if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return false;
+                string? password = null;
+                if (encrypted)
+                {
+                    password = prompt("View encrypted manifest",
+                        $"Enter the password to view the mod manifest for {fileName}.", "View manifest", passwordError);
+                    if (password is null) return false;
+                    if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return false;
+                }
+                try
+                {
+                    string extracted = extract is not null
+                        ? await extract(path, password, token)
+                        : await Task.Run(() => BackupArchiveExtractor.ExtractManifestHtmlToTempAsync(path, password, token), token);
+                    if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return false;
+                    open(extracted);
+                    return true;
+                }
+                catch (BackupPasswordRequiredException ex)
+                {
+                    passwordError = ex.Message;
+                    encrypted = true;
+                }
+                catch (BackupPasswordException ex) when (encrypted)
+                {
+                    passwordError = ex.Message;
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
+                }
+                catch (Exception ex) when (ex is InvalidDataException or BackupEncryptedDataException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or ArgumentException)
+                {
+                    if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return false;
+                    SetStatus("Failed", ex.Message);
+                    reportError("Cannot view manifest", ex.Message);
+                    return false;
+                }
+            }
+        }
+        finally
+        {
+            source.Dispose();
+            historySlot.Complete(epoch);
+            manifestBusy = false;
+            if (!IsDisposed && !Disposing)
+            {
+                UpdateHistoryActions();
+                RefreshUpdateActions();
+            }
+        }
     }
 
     void RebuildHistoryRows(string? selectPath)
