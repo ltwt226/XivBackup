@@ -20,4 +20,4 @@ Warnings (0):
 Errors (0):
   (none)
 
-Note: Post-write .zip payload verification results are recorded in the run log under logs\.
+Note: Post-write .zip payload verification results are recorded in the run log.

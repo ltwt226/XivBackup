@@ -35,7 +35,7 @@ public static class ReportRenderer
             if (entries.Count == 0) b.AppendLine("  (none)");
             foreach (var entry in entries) b.AppendLine($"  - {entry}");
         }
-        return b.AppendLine().AppendLine("Note: Post-write .zip payload verification results are recorded in the run log under logs\\.").ToString();
+        return b.AppendLine().AppendLine("Note: Post-write .zip payload verification results are recorded in the run log.").ToString();
     }
 
     public static string RestoreGuide()
