@@ -114,7 +114,7 @@ internal sealed partial class MainForm
         if (updateRoot is null) return;
         bool show = availableUpdate is not null;
         if (updateSurface is not null) updateSurface.Visible = show;
-        updateRoot.RowStyles[1].Height = show ? 60 : 0;
+        updateRoot.RowStyles[1].Height = show ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0;
         UpdateActivityHeight();
         if (availableUpdate is { } release)
         {
@@ -161,7 +161,7 @@ internal sealed partial class MainForm
             updateAction.Text = "Cancel download";
             updateMessage.Text = "Downloading update...";
             updateProgress.Visible = true;
-            updateBanner.RowStyles[1].Height = 4;
+            updateBanner.RowStyles[1].Height = UiDrawing.Scale(this, UiLayout.ProgressRowHeight);
             updateProgress.SetFraction(null);
             var progress = new Progress<UpdateDownloadProgress>(p =>
             {

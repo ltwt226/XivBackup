@@ -63,6 +63,9 @@ internal static class Program
             ("Palette meets contrast requirements", AppPresentationTests.PaletteMeetsContrast),
             ("UI fonts choose installed families with fallbacks", AppPresentationTests.UiFontsChooseInstalledFamiliesWithFallbacks),
             ("Expanded log body follows height budget", AppPresentationTests.ExpandedLogBodyFollowsHeightBudget),
+            ("Scaled layout metrics follow DPI", AppPresentationTests.ScaledLayoutMetricsFollowDpi),
+            ("Form uses DPI auto scaling", AppPresentationTests.FormUsesDpiAutoScaling),
+            ("Activity content clips to panel outline", AppPresentationTests.ActivityContentClipsToPanelOutline),
             ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),
         };
         int failed = 0;

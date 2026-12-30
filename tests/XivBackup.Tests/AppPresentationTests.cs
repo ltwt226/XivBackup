@@ -1,6 +1,8 @@
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 using XivBackup.App;
+using XivBackup.Core;
 
 namespace XivBackup.Tests;
 
@@ -93,6 +95,49 @@ internal static class AppPresentationTests
         Assert.Equal(72, UiLayout.ExpandedLogBodyHeight(500, true, 1.0));
         Assert.Equal(170, UiLayout.ExpandedLogBodyHeight(1022, true, 1.5));
         Assert.Equal(216, UiLayout.ExpandedLogBodyHeight(1022, false, 1.5));
+        return Task.CompletedTask;
+    }
+
+    public static Task ScaledLayoutMetricsFollowDpi()
+    {
+        Assert.Equal(44, UiLayout.Scaled(UiLayout.ActivityHeaderHeight, 1.0));
+        Assert.Equal(66, UiLayout.Scaled(UiLayout.ActivityHeaderHeight, 1.5));
+        Assert.Equal(60, UiLayout.Scaled(UiLayout.NoticeRowHeight, 1.0));
+        Assert.Equal(90, UiLayout.Scaled(UiLayout.NoticeRowHeight, 1.5));
+        Assert.Equal(4, UiLayout.Scaled(UiLayout.ProgressRowHeight, 1.0));
+        Assert.Equal(6, UiLayout.Scaled(UiLayout.ProgressRowHeight, 1.5));
+        return Task.CompletedTask;
+    }
+
+    public static Task FormUsesDpiAutoScaling()
+    {
+        using var temp = new TempDirectory();
+        using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            null, new Version(1, 0, 0, 0), _ => true, () => false);
+        Assert.Equal(AutoScaleMode.Dpi, form.AutoScaleMode);
+        return Task.CompletedTask;
+    }
+
+    public static Task ActivityContentClipsToPanelOutline()
+    {
+        using var temp = new TempDirectory();
+        var config = BackupConfig.Defaults(temp.Path);
+        using var form = new MainForm(config, new BackupService(), temp.Path, null, new Version(1, 0, 0, 0), _ => true, () => false);
+        form.ClientSize = new Size(1080, 760);
+        form.CreateControl();
+        form.PerformLayout();
+        Application.DoEvents();
+        var field = typeof(MainForm).GetField("activityLayout", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (field is null) throw new Exception("activityLayout field missing");
+        var layout = field.GetValue(form) as TableLayoutPanel;
+        if (layout is null) throw new Exception("activityLayout is not a TableLayoutPanel");
+        if (!(layout.Width > 10 && layout.Height > 10)) throw new Exception($"activityLayout too small: {layout.Width}x{layout.Height}");
+        var region = layout.Region;
+        if (region is null) throw new Exception("activityLayout.Region is null");
+        using var graphics = form.CreateGraphics();
+        var bounds = region.GetBounds(graphics);
+        if (!(bounds.Left >= 1.5 && bounds.Top >= 1.5)) throw new Exception($"region bounds not inset: {bounds}");
+        if (!(bounds.Right <= layout.Width - 1.5 && bounds.Bottom <= layout.Height - 1.5)) throw new Exception($"region bounds too large: {bounds} in {layout.Width}x{layout.Height}");
         return Task.CompletedTask;
     }
 

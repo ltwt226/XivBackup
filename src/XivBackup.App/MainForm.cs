@@ -29,6 +29,7 @@ internal sealed partial class MainForm : Form
     readonly ThemedLogTextBox log = new() { Tag = "log", AccessibleName = "Activity log output", BorderStyle = BorderStyle.None, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.None, Dock = DockStyle.Fill };
     readonly ThemeButton activityToggle = new() { Text = "Show", Dock = DockStyle.Fill };
     readonly Label activityHint = new() { Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new(8, 0, 8, 0) };
+    readonly TableLayoutPanel activityLayout;
     TableLayoutPanel? activityBody;
     string statusKind = "Ready", lastLog = "", lastZip = "";
     ThemePalette palette;
@@ -46,7 +47,7 @@ internal sealed partial class MainForm : Form
         palette = ThemePalette.For(ThemeResolver.Resolve(config.Theme, readWindowsTheme));
         Text = "XivBackup"; ClientSize = new(1080, 760); MinimumSize = new(920, 720);
         StartPosition = FormStartPosition.CenterScreen; Font = fonts.Body;
-        AutoScaleMode = AutoScaleMode.Font;
+        AutoScaleMode = AutoScaleMode.Dpi;
 
         rootLayout = Grid(1, 5); rootLayout.Dock = DockStyle.Fill; rootLayout.Padding = new(24, 16, 24, 16);
         rootLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -168,10 +169,11 @@ internal sealed partial class MainForm : Form
 
         var activityPanel = new RoundedSurface { Tag = "panel", CornerRadius = 6, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, TabIndex = 4 };
         rootLayout.Controls.Add(activityPanel, 0, 4);
-        var activityLayout = Grid(1, 2); activityLayout.Tag = "surface"; activityLayout.Dock = DockStyle.Fill; activityLayout.Margin = Padding.Empty; activityLayout.TabIndex = 0;
+        activityLayout = Grid(1, 2); activityLayout.Tag = "surface"; activityLayout.Dock = DockStyle.Fill; activityLayout.Margin = Padding.Empty; activityLayout.TabIndex = 0;
         activityLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
         activityLayout.RowStyles.Add(new(SizeType.Absolute, 44));
         activityLayout.RowStyles.Add(new(SizeType.Percent, 100));
+        activityLayout.Resize += (_, _) => UpdateActivityRegion();
         activityPanel.Controls.Add(activityLayout);
         var activityHeader = Grid(4, 1); activityHeader.Tag = "surface"; activityHeader.Dock = DockStyle.Fill; activityHeader.Margin = Padding.Empty; activityHeader.Padding = new(16, 0, 8, 0); activityHeader.TabIndex = 0;
         activityHeader.ColumnStyles.Add(new(SizeType.Absolute, 120));
@@ -230,6 +232,7 @@ internal sealed partial class MainForm : Form
         FormClosing += OnClosing;
         ApplyTheme();
         SetActivityExpanded(false);
+        UpdateActivityRegion();
     }
 
     static TableLayoutPanel Grid(int cols, int rows) => new() { ColumnCount = cols, RowCount = rows, GrowStyle = TableLayoutPanelGrowStyle.FixedSize, Margin = Padding.Empty };
@@ -301,7 +304,7 @@ internal sealed partial class MainForm : Form
     void ShowBackupProgress(bool visible)
     {
         progress.Visible = visible;
-        feedback.RowStyles[1].Height = visible ? 4 : 0;
+        feedback.RowStyles[1].Height = visible ? UiDrawing.Scale(this, UiLayout.ProgressRowHeight) : 0;
     }
 
     void SetActivityExpanded(bool expanded)
@@ -320,13 +323,27 @@ internal sealed partial class MainForm : Form
             ? "Run a backup to see progress and log output."
             : "Show to view the activity log.";
 
+    void UpdateActivityRegion()
+    {
+        if (activityLayout.Width <= 0 || activityLayout.Height <= 0) return;
+        int inset = UiDrawing.Scale(this, 2);
+        int width = activityLayout.Width - inset * 2;
+        int height = activityLayout.Height - inset * 2;
+        if (width <= 0 || height <= 0) return;
+        using var path = UiDrawing.Rounded(new Rectangle(inset, inset, width, height), UiDrawing.Scale(this, 4));
+        var old = activityLayout.Region;
+        activityLayout.Region = new Region(path);
+        old?.Dispose();
+    }
+
     void UpdateActivityHeight()
     {
         if (rootLayout is null) return;
-        if (!activityExpanded) { rootLayout.RowStyles[4].Height = 44; return; }
+        int header = UiDrawing.Scale(this, UiLayout.ActivityHeaderHeight);
+        if (!activityExpanded) { rootLayout.RowStyles[4].Height = header; return; }
         int body = UiLayout.ExpandedLogBodyHeight(ClientSize.Height,
             updateRoot is not null && updateRoot.RowStyles[1].Height > 0, DeviceDpi / 96.0);
-        rootLayout.RowStyles[4].Height = 44 + body;
+        rootLayout.RowStyles[4].Height = header + body;
     }
 
     protected override void Dispose(bool disposing)
