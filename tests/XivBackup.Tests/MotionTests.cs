@@ -460,6 +460,104 @@ internal static class MotionTests
         return Task.CompletedTask;
     }
 
+    static void ShowForMotion(MainForm form)
+    {
+        form.ShowInTaskbar = false;
+        form.StartPosition = FormStartPosition.Manual;
+        form.Location = new Point(-3000, -3000);
+        form.Opacity = 0;
+        form.Show();
+        Application.DoEvents();
+    }
+
+    public static Task LayoutAnimationCancelsActiveViewTransition()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = true;
+            using var temp = new TempDirectory();
+            using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+                null, new Version(1, 0, 0, 0), _ => true, () => false);
+            form.ClientSize = new Size(1080, 760);
+            ShowForMotion(form);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+            var surface = (RoundedSurface)typeof(MainForm).GetField("updateSurface", flags)!.GetValue(form)!;
+            var showNotice = typeof(MainForm).GetMethod("ShowUpdateNotice", flags)!;
+            var toggle = typeof(MainForm).GetMethod("SetActivityExpanded", flags)!;
+            var scale = UiLayout.ScaleFactor(form.DeviceDpi, form.ZoomPercent);
+            int notice = (int)Math.Round(UiLayout.NoticeRowHeight * scale);
+            int header = (int)Math.Round(UiLayout.ActivityHeaderHeight * scale);
+
+            typeof(MainForm).GetField("availableUpdate", flags)!
+                .SetValue(form, new UpdateRelease(new Version(1, 2, 0), new Uri("https://example.com/releases/1.2.0"), null));
+            showNotice.Invoke(form, null);
+            Assert.True(PumpUntil(() => !form.IsAnimatingLayout, 1500));
+            Assert.True(OwnVisible(surface));
+            Assert.Equal(notice, (int)root.RowStyles[1].Height);
+
+            toggle.Invoke(form, [true]);
+            Assert.True(PumpUntil(() => !form.IsAnimatingLayout, 1500));
+
+            form.ShowRecentBackups();
+            Assert.True(form.IsAnimatingViewTransition);
+            Assert.True(form.HasViewOverlay);
+
+            typeof(MainForm).GetField("availableUpdate", flags)!.SetValue(form, null);
+            showNotice.Invoke(form, null);
+            Assert.True(!form.IsAnimatingViewTransition);
+            Assert.True(!form.HasViewOverlay);
+            Assert.True(PumpUntil(() => !form.IsAnimatingLayout && !form.IsAnimatingViewTransition, 1500));
+
+            var expected = UiLayout.CalculateHistoryHeights(form.ClientSize.Height, false, true, scale);
+            Assert.Equal(0, (int)root.RowStyles[1].Height);
+            Assert.Equal(expected.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header + expected.LogBodyHeight, (int)root.RowStyles[4].Height);
+            Assert.True(!OwnVisible(surface));
+            form.Close();
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    public static Task SupersededBannerHideHidesSurface()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = true;
+            using var temp = new TempDirectory();
+            using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+                null, new Version(1, 0, 0, 0), _ => true, () => false);
+            form.ClientSize = new Size(1080, 760);
+            ShowForMotion(form);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+            var surface = (RoundedSurface)typeof(MainForm).GetField("updateSurface", flags)!.GetValue(form)!;
+            var showNotice = typeof(MainForm).GetMethod("ShowUpdateNotice", flags)!;
+            var toggle = typeof(MainForm).GetMethod("SetActivityExpanded", flags)!;
+
+            typeof(MainForm).GetField("availableUpdate", flags)!
+                .SetValue(form, new UpdateRelease(new Version(1, 2, 0), new Uri("https://example.com/releases/1.2.0"), null));
+            showNotice.Invoke(form, null);
+            Assert.True(PumpUntil(() => !form.IsAnimatingLayout, 1500));
+            Assert.True(OwnVisible(surface));
+
+            typeof(MainForm).GetField("availableUpdate", flags)!.SetValue(form, null);
+            showNotice.Invoke(form, null);
+            toggle.Invoke(form, [true]);
+            Assert.True(!OwnVisible(surface));
+            Assert.True(PumpUntil(() => !form.IsAnimatingLayout, 1500));
+            Assert.True(!OwnVisible(surface));
+            Assert.Equal(0, (int)root.RowStyles[1].Height);
+            Assert.True(!form.IsAnimatingViewTransition);
+            form.Close();
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
     static bool PumpUntil(Func<bool> condition, int timeoutMs)
     {
         long deadline = Environment.TickCount64 + timeoutMs;

@@ -46,6 +46,7 @@ internal sealed partial class MainForm : Form
     int zoomPercent;
     RoundedSurface? activityPanel;
     UiMotionHandle? layoutMotion;
+    Action? layoutCancelCleanup;
     UiMotionHandle? viewMotion;
     UiMotionOverlay? viewOverlay;
     bool noticeTargetVisible;
@@ -495,6 +496,9 @@ internal sealed partial class MainForm : Form
     {
         layoutMotion?.Cancel();
         layoutMotion = null;
+        var cleanup = layoutCancelCleanup;
+        layoutCancelCleanup = null;
+        cleanup?.Invoke();
     }
 
     void UpdateResponsiveLayout()
@@ -512,10 +516,11 @@ internal sealed partial class MainForm : Form
     }
 
     void AnimateLayoutTo(bool noticeVisible, int noticeHeight, Action? onCompleted = null,
-        int durationMs = UiMotion.BaseMs, Func<double, double>? easing = null)
+        int durationMs = UiMotion.BaseMs, Func<double, double>? easing = null, Action? onCancel = null)
     {
         if (rootLayout is null || shellLayout is null) { onCompleted?.Invoke(); return; }
         CancelLayoutAnimation();
+        CancelViewTransition();
         UpdateContentColumnWidth();
         int startW = (int)rootLayout.RowStyles[2].Height;
         int startA = (int)rootLayout.RowStyles[4].Height;
@@ -532,6 +537,7 @@ internal sealed partial class MainForm : Form
             onCompleted?.Invoke();
             return;
         }
+        layoutCancelCleanup = onCancel;
         var handle = UiMotion.Animate(this, 0, 1, durationMs, easing ?? UiMotion.Emphasized, t =>
         {
             if (rootLayout is null) return;
@@ -542,6 +548,7 @@ internal sealed partial class MainForm : Form
         }, () =>
         {
             layoutMotion = null;
+            layoutCancelCleanup = null;
             if (rootLayout is null) { onCompleted?.Invoke(); return; }
             rootLayout.RowStyles[1].Height = noticeHeight;
             ApplyLayoutHeights(target);
@@ -550,6 +557,7 @@ internal sealed partial class MainForm : Form
             onCompleted?.Invoke();
         });
         layoutMotion = handle.Done ? null : handle;
+        if (handle.Done) layoutCancelCleanup = null;
     }
 
     static Icon LoadAppIcon()

@@ -139,7 +139,8 @@ internal sealed partial class MainForm
         }
         else
         {
-            AnimateLayoutTo(false, 0, () => updateSurface.Visible = false, UiMotion.ExitMs, UiMotion.Exit);
+            AnimateLayoutTo(false, 0, () => updateSurface.Visible = false, UiMotion.ExitMs, UiMotion.Exit,
+                () => updateSurface.Visible = false);
         }
     }
 

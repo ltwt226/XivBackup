@@ -222,8 +222,13 @@ internal sealed partial class MainForm
         }
         CancelLayoutAnimation();
         CancelViewTransition();
+        if (rootLayout is not null)
+        {
+            rootLayout.RowStyles[1].Height = noticeTargetVisible ? UiDrawing.Scale(this, UiLayout.NoticeRowHeight) : 0;
+            if (updateSurface is not null) updateSurface.Visible = noticeTargetVisible;
+        }
         UpdateContentColumnWidth();
-        int startW = (int)rootLayout.RowStyles[2].Height;
+        int startW = (int)rootLayout!.RowStyles[2].Height;
         int startA = (int)rootLayout.RowStyles[4].Height;
         var target = TargetHeights(noticeTargetVisible);
         int targetW = target.WorkspaceRowHeight;

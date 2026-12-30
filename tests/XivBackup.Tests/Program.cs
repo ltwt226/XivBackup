@@ -197,6 +197,8 @@ internal static class Program
             ("View switch snaps without motion and cleans overlay", MotionTests.ViewSwitchSnapsWithoutMotionAndCleansOverlay),
             ("Dialog entrance falls back without motion", MotionTests.DialogEntranceFallsBackWithoutMotion),
             ("Status mark pulse falls back without motion", MotionTests.StatusMarkPulseFallsBackWithoutMotion),
+            ("Layout animation cancels active view transition", MotionTests.LayoutAnimationCancelsActiveViewTransition),
+            ("Superseded banner hide hides surface", MotionTests.SupersededBannerHideHidesSurface),
         };
         int failed = 0;
         foreach (var (name, run) in tests)
