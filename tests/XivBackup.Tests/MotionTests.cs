@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.Drawing;
+using System.Net;
 using System.Reflection;
+using System.Text;
 using System.Windows.Forms;
 using XivBackup.App;
 using XivBackup.Core;
@@ -107,6 +110,70 @@ internal static class MotionTests
         return Task.CompletedTask;
     }
 
+    static int MotionActiveCount()
+    {
+        var field = typeof(UiMotion).GetField("Active", BindingFlags.Static | BindingFlags.NonPublic)!;
+        return ((System.Collections.ICollection)field.GetValue(null)!).Count;
+    }
+
+    static bool MotionTimerRunning()
+    {
+        var field = typeof(UiMotion).GetField("timer", BindingFlags.Static | BindingFlags.NonPublic)!;
+        return field.GetValue(null) is System.Windows.Forms.Timer { Enabled: true };
+    }
+
+    static void InvokeMotionTick() =>
+        typeof(UiMotion).GetMethod("OnTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+
+    public static Task ReducedMotionMidAnimationSnapsCompletesAndStops()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        UiMotionHandle? first = null, second = null;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = true;
+            double firstValue = -1, secondValue = -1;
+            int firstCompleted = 0, secondCompleted = 0;
+            var sequence = new List<string>();
+            first = UiMotion.Animate(null, 0, 100, 10_000, UiMotion.Standard,
+                value => { firstValue = value; sequence.Add("apply1"); },
+                () => { firstCompleted++; sequence.Add("done1"); });
+            second = UiMotion.Animate(null, 50, 25, 10_000, UiMotion.Standard,
+                value => { secondValue = value; sequence.Add("apply2"); },
+                () => { secondCompleted++; sequence.Add("done2"); });
+            Assert.True(!first.Done);
+            Assert.True(!second.Done);
+            Assert.Equal(2, MotionActiveCount());
+            Assert.True(MotionTimerRunning());
+
+            UiMotion.AnimationsEnabledOverride = false;
+            InvokeMotionTick();
+            Assert.True(Near(firstValue, 100));
+            Assert.True(Near(secondValue, 25));
+            Assert.Equal(1, firstCompleted);
+            Assert.Equal(1, secondCompleted);
+            Assert.True(first.Done);
+            Assert.True(second.Done);
+            Assert.Equal(0, MotionActiveCount());
+            Assert.True(!MotionTimerRunning());
+            Assert.Equal(4, sequence.Count);
+
+            InvokeMotionTick();
+            Assert.Equal(1, firstCompleted);
+            Assert.Equal(1, secondCompleted);
+            Assert.Equal(4, sequence.Count);
+            Assert.True(Near(firstValue, 100));
+            Assert.True(Near(secondValue, 25));
+        }
+        finally
+        {
+            first?.Cancel();
+            second?.Cancel();
+            UiMotion.AnimationsEnabledOverride = previous;
+        }
+        return Task.CompletedTask;
+    }
+
     public static Task ShouldAnimateRequiresVisibleHandledControlAndEnabled()
     {
         var previous = UiMotion.AnimationsEnabledOverride;
@@ -137,6 +204,112 @@ internal static class MotionTests
         var info = target.GetType().GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             ?? throw new Exception($"Missing method {method}");
         info.Invoke(target, args);
+    }
+
+    static FieldInfo FindField(object target, string name)
+    {
+        for (var type = target.GetType(); type is not null; type = type.BaseType)
+        {
+            var field = type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            if (field is not null) return field;
+        }
+        throw new Exception($"Missing field {name}");
+    }
+
+    static void SetField(object target, string name, object value) => FindField(target, name).SetValue(target, value);
+
+    static T GetField<T>(object target, string name) => (T)FindField(target, name).GetValue(target)!;
+
+    static Bitmap PaintWithMargin(Control control, int margin, Color background)
+    {
+        var bitmap = new Bitmap(control.Width + margin * 2, control.Height + margin * 2);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(background);
+        graphics.TranslateTransform(margin, margin);
+        var args = new PaintEventArgs(graphics, new Rectangle(Point.Empty, control.Size));
+        control.GetType().GetMethod("OnPaint", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(control, [args]);
+        return bitmap;
+    }
+
+    static Bitmap RenderControl(Control control)
+    {
+        var bitmap = new Bitmap(control.Width, control.Height);
+        using var graphics = Graphics.FromImage(bitmap);
+        var args = new PaintEventArgs(graphics, new Rectangle(Point.Empty, control.Size));
+        control.GetType().GetMethod("OnPaint", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(control, [args]);
+        return bitmap;
+    }
+
+    static void AssertBitmapsEqual(Bitmap expected, Bitmap actual)
+    {
+        if (expected.Size != actual.Size) throw new Exception("Bitmap sizes differ");
+        for (int y = 0; y < expected.Height; y++)
+            for (int x = 0; x < expected.Width; x++)
+                if (expected.GetPixel(x, y).ToArgb() != actual.GetPixel(x, y).ToArgb())
+                    throw new Exception($"Paint differs at ({x}, {y})");
+    }
+
+    static void ShowControlHost(Form host, params Control[] controls)
+    {
+        host.ShowInTaskbar = false;
+        host.StartPosition = FormStartPosition.Manual;
+        host.Location = new Point(-3000, -3000);
+        host.Opacity = 0;
+        host.ClientSize = new Size(420, 220);
+        foreach (var control in controls) host.Controls.Add(control);
+        host.Show();
+        Application.DoEvents();
+    }
+
+    static void ForceShowFocusCues(Control control)
+    {
+        var field = typeof(Control).GetField("_uiCuesState", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new Exception("Missing _uiCuesState");
+        field.SetValue(control, Enum.Parse(field.FieldType, "FocusShow"));
+    }
+
+    static void AssertNoPaintOutsideControl(Bitmap bitmap, int margin, Size controlSize, Color background)
+    {
+        for (int y = 0; y < bitmap.Height; y++)
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                bool inside = x >= margin && x < margin + controlSize.Width &&
+                    y >= margin && y < margin + controlSize.Height;
+                if (!inside && bitmap.GetPixel(x, y).ToArgb() != background.ToArgb())
+                    throw new Exception($"Paint escaped control bounds at ({x}, {y})");
+            }
+    }
+
+    static (int Left, int Right, int Top, int Bottom)? PaintBoundsInside(Bitmap bitmap, int margin, Size controlSize, Color background)
+    {
+        int left = int.MaxValue, right = -1, top = int.MaxValue, bottom = -1;
+        for (int y = margin; y < margin + controlSize.Height; y++)
+            for (int x = margin; x < margin + controlSize.Width; x++)
+            {
+                if (bitmap.GetPixel(x, y).ToArgb() == background.ToArgb()) continue;
+                left = Math.Min(left, x - margin);
+                right = Math.Max(right, x - margin);
+                top = Math.Min(top, y - margin);
+                bottom = Math.Max(bottom, y - margin);
+            }
+        return right < 0 ? null : (left, right, top, bottom);
+    }
+
+    sealed class ZoomHost : Form, IZoomFactorProvider
+    {
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public double ZoomFactor { get; set; } = 1.0;
+    }
+
+    sealed class UpdateStubHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"tag_name":"v1.0.0","html_url":"https://github.com/ltwt226/XivBackup/releases/tag/v1.0.0","assets":[]}""",
+                    Encoding.UTF8, "application/json")
+            });
     }
 
     public static Task ThemeButtonTransitionsSnapAndFlash()
@@ -191,6 +364,75 @@ internal static class MotionTests
             box.Enabled = false;
             Invoke(box, "OnMouseEnter", EventArgs.Empty);
             Assert.True(Near(box.HoverAmount, 0));
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    public static Task ThemeButtonDisabledClearsFocusAndEmphasis()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = true;
+            using var host = new Form();
+            var button = new ThemeButton { Text = "Browse", Size = new Size(120, 36), Location = new Point(8, 8) };
+            ShowControlHost(host, button);
+            button.ApplyPalette(ThemePalette.For("Light"));
+            ForceShowFocusCues(button);
+            Invoke(button, "OnGotFocus", EventArgs.Empty);
+            button.Flash();
+            SetField(button, "focusAmount", 0.6);
+            SetField(button, "emphasisAmount", 0.7);
+            Assert.True(GetField<UiMotionHandle?>(button, "focusMotion") is { Done: false });
+            Assert.True(GetField<UiMotionHandle?>(button, "emphasisMotion") is { Done: false });
+
+            button.Enabled = false;
+            Assert.True(Near(button.FocusAmount, 0));
+            Assert.True(Near(button.EmphasisAmount, 0));
+            Assert.True(GetField<UiMotionHandle?>(button, "focusMotion") is null);
+            Assert.True(GetField<UiMotionHandle?>(button, "emphasisMotion") is null);
+            Thread.Sleep(30);
+            Application.DoEvents();
+            Assert.True(Near(button.FocusAmount, 0));
+            Assert.True(Near(button.EmphasisAmount, 0));
+
+            using var baseline = RenderControl(button);
+            SetField(button, "focusAmount", 0.85);
+            SetField(button, "emphasisAmount", 0.85);
+            using var stale = RenderControl(button);
+            AssertBitmapsEqual(baseline, stale);
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    public static Task OptionCheckBoxDisabledClearsFocus()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = true;
+            using var host = new Form();
+            var box = new OptionCheckBox { Text = "Mod manifest", Size = new Size(320, 90), Location = new Point(8, 8) };
+            ShowControlHost(host, box);
+            box.ApplyPalette(ThemePalette.For("Light"));
+            ForceShowFocusCues(box);
+            Invoke(box, "OnGotFocus", EventArgs.Empty);
+            SetField(box, "focusAmount", 0.6);
+            Assert.True(GetField<UiMotionHandle?>(box, "focusMotion") is { Done: false });
+
+            box.Enabled = false;
+            Assert.True(Near(box.FocusAmount, 0));
+            Assert.True(GetField<UiMotionHandle?>(box, "focusMotion") is null);
+            Thread.Sleep(30);
+            Application.DoEvents();
+            Assert.True(Near(box.FocusAmount, 0));
+
+            using var baseline = RenderControl(box);
+            SetField(box, "focusAmount", 0.85);
+            using var stale = RenderControl(box);
+            AssertBitmapsEqual(baseline, stale);
         }
         finally { UiMotion.AnimationsEnabledOverride = previous; }
         return Task.CompletedTask;
@@ -460,6 +702,64 @@ internal static class MotionTests
         return Task.CompletedTask;
     }
 
+    public static Task StatusMarkPulseRingStaysWithinControlBounds()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            var background = Color.Lime;
+            foreach (double zoom in new[] { 0.8, 1.0, 1.5 })
+            {
+                using var host = new ZoomHost { ZoomFactor = zoom };
+                using var mark = new StatusMark();
+                host.Controls.Add(mark);
+                mark.Size = new Size(Math.Max(12, UiDrawing.Scale(mark, 16)),
+                    Math.Max(24, UiDrawing.Scale(mark, 32)));
+                mark.SetColor(Color.Red);
+                foreach (double progress in new[] { 0.001, 0.1, 0.35, 0.6, 0.9, 0.99, 0.999, 1.0 })
+                {
+                    SetField(mark, "pulseProgress", progress);
+                    using var bitmap = PaintWithMargin(mark, 6, background);
+                    AssertNoPaintOutsideControl(bitmap, 6, mark.Size, background);
+                }
+
+                SetField(mark, "pulseProgress", 0.0);
+                using (var rest = PaintWithMargin(mark, 6, background))
+                {
+                    AssertNoPaintOutsideControl(rest, 6, mark.Size, background);
+                    var bounds = PaintBoundsInside(rest, 6, mark.Size, background)
+                        ?? throw new Exception("Status dot was not painted");
+                    double center = (bounds.Left + bounds.Right) / 2.0;
+                    Assert.True(Math.Abs(center - (mark.Width - 1) / 2.0) <= 1.0);
+                }
+
+                UiMotion.AnimationsEnabledOverride = false;
+                SetField(mark, "pulseProgress", 0.65);
+                using (var reduced = PaintWithMargin(mark, 6, background))
+                    AssertNoPaintOutsideControl(reduced, 6, mark.Size, background);
+                mark.Pulse();
+                Assert.True(!mark.IsPulsing);
+                UiMotion.AnimationsEnabledOverride = previous;
+
+                mark.Enabled = false;
+                SetField(mark, "pulseProgress", 0.65);
+                using (var disabled = PaintWithMargin(mark, 6, background))
+                    AssertNoPaintOutsideControl(disabled, 6, mark.Size, background);
+                mark.Enabled = true;
+            }
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
+    }
+
+    static MainForm CreateMotionMainForm(TempDirectory temp, HttpClient updateClient)
+    {
+        var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
+            new UpdateChecker(updateClient), new Version(1, 0, 0, 0), _ => true, () => false);
+        form.ClientSize = new Size(1080, 760);
+        return form;
+    }
+
     static void ShowForMotion(MainForm form)
     {
         form.ShowInTaskbar = false;
@@ -468,6 +768,50 @@ internal static class MotionTests
         form.Opacity = 0;
         form.Show();
         Application.DoEvents();
+        var updateWork = typeof(MainForm).GetField("updateWork", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.True(PumpUntil(() => updateWork.GetValue(form) is null, 1500));
+    }
+
+    public static Task ReducedMotionMidFlightCompletesLayoutAndViewTransitions()
+    {
+        var previous = UiMotion.AnimationsEnabledOverride;
+        try
+        {
+            UiMotion.AnimationsEnabledOverride = true;
+            using var temp = new TempDirectory();
+            using var updateClient = new HttpClient(new UpdateStubHandler());
+            using var form = CreateMotionMainForm(temp, updateClient);
+            ShowForMotion(form);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
+            var toggle = typeof(MainForm).GetMethod("SetActivityExpanded", flags)!;
+            var scale = UiLayout.ScaleFactor(form.DeviceDpi, form.ZoomPercent);
+            int header = (int)Math.Round(UiLayout.ActivityHeaderHeight * scale);
+
+            toggle.Invoke(form, [true]);
+            Assert.True(form.IsAnimatingLayout);
+            UiMotion.AnimationsEnabledOverride = false;
+            InvokeMotionTick();
+            Assert.True(!form.IsAnimatingLayout);
+            var expanded = UiLayout.CalculateHeights(form.ClientSize.Height, false, true, scale);
+            Assert.Equal(expanded.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header + expanded.LogBodyHeight, (int)root.RowStyles[4].Height);
+
+            UiMotion.AnimationsEnabledOverride = true;
+            form.ShowRecentBackups();
+            Assert.True(form.IsAnimatingViewTransition);
+            Assert.True(form.HasViewOverlay);
+            UiMotion.AnimationsEnabledOverride = false;
+            InvokeMotionTick();
+            Assert.True(!form.IsAnimatingViewTransition);
+            Assert.True(!form.HasViewOverlay);
+            var history = UiLayout.CalculateHistoryHeights(form.ClientSize.Height, false, true, scale);
+            Assert.Equal(history.WorkspaceRowHeight, (int)root.RowStyles[2].Height);
+            Assert.Equal(header + history.LogBodyHeight, (int)root.RowStyles[4].Height);
+            form.Close();
+        }
+        finally { UiMotion.AnimationsEnabledOverride = previous; }
+        return Task.CompletedTask;
     }
 
     public static Task LayoutAnimationCancelsActiveViewTransition()
@@ -477,9 +821,8 @@ internal static class MotionTests
         {
             UiMotion.AnimationsEnabledOverride = true;
             using var temp = new TempDirectory();
-            using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
-                null, new Version(1, 0, 0, 0), _ => true, () => false);
-            form.ClientSize = new Size(1080, 760);
+            using var updateClient = new HttpClient(new UpdateStubHandler());
+            using var form = CreateMotionMainForm(temp, updateClient);
             ShowForMotion(form);
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
@@ -528,9 +871,8 @@ internal static class MotionTests
         {
             UiMotion.AnimationsEnabledOverride = true;
             using var temp = new TempDirectory();
-            using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
-                null, new Version(1, 0, 0, 0), _ => true, () => false);
-            form.ClientSize = new Size(1080, 760);
+            using var updateClient = new HttpClient(new UpdateStubHandler());
+            using var form = CreateMotionMainForm(temp, updateClient);
             ShowForMotion(form);
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var root = (TableLayoutPanel)typeof(MainForm).GetField("rootLayout", flags)!.GetValue(form)!;
