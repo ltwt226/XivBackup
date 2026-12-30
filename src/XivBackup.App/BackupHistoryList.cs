@@ -94,6 +94,7 @@ internal sealed class BackupHistoryList : Control
         BackupReportStatus.Ok => "OK",
         BackupReportStatus.Warnings => $"Warnings ({entry.WarningCount})",
         BackupReportStatus.Failed => "Failed",
+        BackupReportStatus.Encrypted => "Encrypted",
         _ => "Unknown"
     };
 
@@ -101,6 +102,7 @@ internal sealed class BackupHistoryList : Control
     {
         BackupChecksumState.Sha256 => "SHA-256",
         BackupChecksumState.Legacy => "Legacy",
+        BackupChecksumState.Encrypted => "Encrypted",
         _ => "Unknown"
     };
 
@@ -209,6 +211,7 @@ internal sealed class BackupHistoryList : Control
                 BackupReportStatus.Ok => p["SuccessText"],
                 BackupReportStatus.Warnings => p["WarningText"],
                 BackupReportStatus.Failed => p["FailedText"],
+                BackupReportStatus.Encrypted => p["Ink"],
                 _ => p["Muted"]
             };
             Color verifyColor = row.Verification?.Outcome switch

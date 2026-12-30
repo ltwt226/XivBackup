@@ -571,6 +571,19 @@ internal static class AppPresentationTests
         return Task.CompletedTask;
     }
 
+    public static Task HistoryListFormatsEncryptedEntries()
+    {
+        var entry = new BackupHistoryEntry(@"C:\backups\FFXIV-Backup-2026-12-30_140200.zip", "FFXIV-Backup-2026-12-30_140200.zip",
+            new DateTime(2026, 12, 30, 14, 2, 0), 512, BackupReportStatus.Encrypted, 0, 0,
+            BackupChecksumState.Encrypted, "Password required", true);
+        Assert.Equal("Encrypted", BackupHistoryList.ReportText(entry));
+        Assert.Equal("Encrypted", BackupHistoryList.ChecksText(BackupChecksumState.Encrypted));
+        string summary = BackupHistoryList.AccessibleSummary(new BackupHistoryListRow(entry, null));
+        Assert.True(summary.Contains("Encrypted"));
+        Assert.True(summary.Contains("Password required"));
+        return Task.CompletedTask;
+    }
+
     public static Task HistoryListSelectionAndEmptyState()
     {
         using var list = new BackupHistoryList { Size = new Size(600, 200) };

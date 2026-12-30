@@ -5,11 +5,12 @@ using System.Text.RegularExpressions;
 
 namespace XivBackup.Core;
 
-public enum BackupReportStatus { Ok, Warnings, Failed, Unknown }
-public enum BackupChecksumState { Sha256, Legacy, Unknown }
+public enum BackupReportStatus { Ok, Warnings, Failed, Unknown, Encrypted }
+public enum BackupChecksumState { Sha256, Legacy, Unknown, Encrypted }
 
 public sealed record BackupHistoryEntry(string Path, string FileName, DateTime Timestamp, long SizeBytes,
-    BackupReportStatus Status, int WarningCount, int ErrorCount, BackupChecksumState Checksums, string Detail);
+    BackupReportStatus Status, int WarningCount, int ErrorCount, BackupChecksumState Checksums, string Detail,
+    bool Encrypted = false);
 
 public static class BackupFileNames
 {
@@ -97,6 +98,12 @@ public static class BackupHistoryScanner
 
         using (zip)
         {
+            var inspection = BackupArchiveReader.Inspect(zip);
+            if (inspection.Kind == BackupArchiveKind.InvalidEncrypted)
+                return Unknown(candidate, BackupChecksumState.Unknown, inspection.Error ?? "Invalid encrypted backup.");
+            if (inspection.Kind == BackupArchiveKind.Encrypted)
+                return new(candidate.Path, candidate.FileName, candidate.Timestamp, candidate.SizeBytes,
+                    BackupReportStatus.Encrypted, 0, 0, BackupChecksumState.Encrypted, "Password required", true);
             var checksums = zip.Entries.Any(e => e.FullName == BackupFormat.ChecksumsEntry)
                 ? BackupChecksumState.Sha256
                 : BackupChecksumState.Legacy;

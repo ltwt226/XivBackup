@@ -125,6 +125,73 @@ internal static class HistoryTests
         Assert.True(missingReport.Detail.Contains("missing", StringComparison.OrdinalIgnoreCase));
     }
 
+    static void RewriteZip(string source, string destination, Action<Dictionary<string, byte[]>> mutate)
+    {
+        var entries = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        using (var zip = ZipFile.OpenRead(source))
+        {
+            foreach (var entry in zip.Entries)
+            {
+                using var stream = entry.Open();
+                using var memory = new MemoryStream();
+                stream.CopyTo(memory);
+                entries[entry.FullName] = memory.ToArray();
+            }
+        }
+        mutate(entries);
+        using var output = ZipFile.Open(destination, ZipArchiveMode.Create);
+        foreach (var (name, bytes) in entries)
+        {
+            var entry = output.CreateEntry(name,
+                name == BackupFormat.EncryptedPayloadEntry ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
+            using var stream = entry.Open();
+            stream.Write(bytes);
+        }
+    }
+
+    public static async Task HistoryScanMarksEncryptedArchives()
+    {
+        using var temp = new TempDirectory();
+        string encrypted = (await new VerifiedZipWriter { EncryptionIterationsOverride = 1000 }.WriteAsync(
+            Path.Combine(temp.Path, "FFXIV-Backup-2026-12-29_091000.zip"),
+            [new("RESTORE.md", Content: Encoding.UTF8.GetBytes("restore"), Required: true)],
+            _ => Report(new DateTime(2026, 12, 29, 9, 10, 0), 0, 0), default, new BackupEncryption("history-password"))).Path;
+        string stripped = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-28_203100.zip");
+        RewriteZip(encrypted, stripped, entries => entries.Remove(BackupFormat.EncryptionHeaderEntry));
+        string badHeader = Path.Combine(temp.Path, "FFXIV-Backup-2026-12-27_080000.zip");
+        RewriteZip(encrypted, badHeader, entries => entries[BackupFormat.EncryptionHeaderEntry] = Encoding.UTF8.GetBytes("{"));
+        CreateLegacy(temp.Path, "FFXIV-Backup-2026-12-26_070000.zip", Report(new DateTime(2026, 12, 26, 7, 0, 0), 0, 0));
+
+        var entriesList = await BackupHistoryScanner.ScanAsync(temp.Path, default);
+        Assert.Equal(4, entriesList.Count);
+
+        var enc = entriesList[0];
+        Assert.Equal(BackupReportStatus.Encrypted, enc.Status);
+        Assert.Equal(BackupChecksumState.Encrypted, enc.Checksums);
+        Assert.True(enc.Encrypted);
+        Assert.Equal(new DateTime(2026, 12, 29, 9, 10, 0), enc.Timestamp);
+        Assert.Equal(new FileInfo(encrypted).Length, enc.SizeBytes);
+        Assert.Equal(0, enc.WarningCount);
+        Assert.Equal(0, enc.ErrorCount);
+        Assert.Equal("Password required", enc.Detail);
+
+        var missingHeader = entriesList[1];
+        Assert.Equal(BackupReportStatus.Unknown, missingHeader.Status);
+        Assert.Equal(BackupChecksumState.Unknown, missingHeader.Checksums);
+        Assert.True(!missingHeader.Encrypted);
+        Assert.True(missingHeader.Detail.StartsWith("Invalid encrypted backup wrapper: "));
+
+        var malformedHeader = entriesList[2];
+        Assert.Equal(BackupReportStatus.Unknown, malformedHeader.Status);
+        Assert.Equal(BackupChecksumState.Unknown, malformedHeader.Checksums);
+        Assert.True(!malformedHeader.Encrypted);
+        Assert.True(malformedHeader.Detail.StartsWith("Unsupported or invalid encrypted backup header: "));
+
+        var legacy = entriesList[3];
+        Assert.Equal(BackupChecksumState.Legacy, legacy.Checksums);
+        Assert.True(!legacy.Encrypted);
+    }
+
     public static async Task HistoryScanMissingFolderIsEmptyAndCancellationThrows()
     {
         using var temp = new TempDirectory();
