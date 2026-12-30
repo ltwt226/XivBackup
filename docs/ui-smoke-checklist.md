@@ -55,7 +55,10 @@ Run `dotnet run --project tests/XivBackup.UiSmoke -- zoom` and use a temporary `
 
 ## UI modernization
 
-- [x] Launch a normal synthetic scenario in both themes: the activity header starts collapsed with the hint, the expanded log uses neutral surfaces, **Create Backup** is the only accent-filled button, and secondary actions read as ghost buttons.
+- [x] Launch a normal synthetic scenario in both themes: the activity header starts collapsed with the hint, the expanded log uses neutral surfaces, **Create Backup** is the only accent-filled button, and every other button shows its outline and surface fill at rest.
+- [x] Confirm the title bar and executable show the lavender stacked-layers brand mark instead of the default Windows icon.
+- [ ] Confirm **Orphaned entries** is indented with its checkbox aligned under the **Mod manifest** label and joined to it by a subtle connector line, including the disabled state when **Mod manifest** is unchecked and at 150% zoom.
+- [ ] Hover, press and Tab through the buttons in both themes: outlines stay visible at rest, hover and press fill with **Hover** without losing the outline, focus rings remain clear, and disabled buttons such as **Open Log** before a run stay dimmed with a faint outline.
 - [x] Expand **Show** before a run, verify the empty log and **Hide**; run `backup` and confirm the log expands automatically, progress appears, and **Hide** during the run keeps the log collapsed while the run continues. Finish a normal backup and confirm **Open Log** is enabled, hiding shows **Show to view the activity log.**, and progress disappears when idle.
 - [x] Uncheck **Mod manifest** and confirm **Orphaned entries** disables and reads **Requires Mod manifest**; re-check and confirm it re-enables with **Include uninstalled mods**.
 - [x] Use UI Automation to confirm accessible names for the icon-only theme button (**Switch to light mode**/**Switch to dark mode**), path and output Browse buttons, output/log actions and the activity toggle; switching from `system-dark` saves explicit `Light` without saving an unsaved path edit.

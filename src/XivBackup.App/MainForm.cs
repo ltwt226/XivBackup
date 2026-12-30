@@ -12,15 +12,16 @@ internal sealed partial class MainForm : Form
     readonly string dataDir;
     readonly int systemDpi;
     UiFonts fonts;
+    readonly Icon appIcon;
     readonly List<(Control Control, UiFontRole Role)> fontBindings = [];
     readonly ToolTip tips = new();
     readonly TableLayoutPanel shellLayout;
     readonly TableLayoutPanel rootLayout;
     readonly TableLayoutPanel feedback;
     readonly TextBox mods = new(), launcher = new(), justBackup = new(), archive = new(), output = new();
-    readonly OptionCheckBox includeMods = new() { Text = "Mod manifest", Detail = "mods.md and mods.json" };
+    readonly OptionCheckBox includeMods = new() { Text = "Mod manifest", Detail = "mods.md and mods.json", ConnectorBelow = true };
     readonly OptionCheckBox includePenumbra = new() { Text = "Penumbra state", Detail = "Collections and settings" };
-    readonly OptionCheckBox includeOrphans = new() { Text = "Orphaned entries", Detail = "Include uninstalled mods", Indented = true };
+    readonly OptionCheckBox includeOrphans = new() { Text = "Orphaned entries", Detail = "Include uninstalled mods", Indented = true, ConnectorFromAbove = true };
     readonly OptionCheckBox includeJustBackup = new() { Text = "JustBackup archive", Detail = "Latest .zip or .7z" };
     readonly OptionCheckBox includeDalamud = new() { Text = "Dalamud settings", Detail = "dalamudConfig.json" };
     readonly ThemeButton theme = new() { Tag = "theme", Dock = DockStyle.Fill, Margin = new(0, 8, 0, 8), AccessibleName = "Switch theme" };
@@ -60,6 +61,8 @@ internal sealed partial class MainForm : Form
         InitializeUpdateServices(checker, currentVersion, launchInstaller);
         var readWindowsTheme = isWindowsDark ?? new Func<bool?>(WindowsTheme.IsDarkAppTheme);
         palette = ThemePalette.For(ThemeResolver.Resolve(config.Theme, readWindowsTheme));
+        appIcon = LoadAppIcon();
+        Icon = appIcon;
         Text = "XivBackup"; ClientSize = new(1080, 760); MinimumSize = new(920, 720);
         StartPosition = FormStartPosition.CenterScreen;
         SuspendLayout();
@@ -171,7 +174,9 @@ internal sealed partial class MainForm : Form
         for (int i = 0; i < 5; i++) options.RowStyles.Add(new(SizeType.Percent, 20));
         rightSection.Controls.Add(options, 0, 1);
         AddCheck(options, includeMods, 0, config.IncludeMods);
+        includeMods.Margin = new(0, 1, 0, 0);
         AddCheck(options, includeOrphans, 1, config.IncludeOrphans);
+        includeOrphans.Margin = new(0, 0, 0, 1);
         AddCheck(options, includePenumbra, 2, config.IncludePenumbra);
         AddCheck(options, includeJustBackup, 3, config.IncludeJustBackup);
         AddCheck(options, includeDalamud, 4, config.IncludeDalamud);
@@ -457,9 +462,16 @@ internal sealed partial class MainForm : Form
         UpdateActivityRegion();
     }
 
+    static Icon LoadAppIcon()
+    {
+        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("XivBackup.ico")
+            ?? throw new InvalidOperationException("Embedded application icon is missing.");
+        return new Icon(stream);
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { historySlot.Dispose(); zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); }
+        if (disposing) { historySlot.Dispose(); zoomMenu.Dispose(); tips.Dispose(); fonts.Dispose(); appIcon.Dispose(); }
         base.Dispose(disposing);
     }
 
