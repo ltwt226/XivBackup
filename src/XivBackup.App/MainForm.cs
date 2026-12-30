@@ -72,7 +72,7 @@ internal sealed partial class MainForm : Form
         InitializeUpdateServices(checker, currentVersion, launchInstaller);
         var readWindowsTheme = isWindowsDark ?? new Func<bool?>(WindowsTheme.IsDarkAppTheme);
         palette = ThemePalette.For(ThemeResolver.Resolve(config.Theme, readWindowsTheme));
-        appIcon = LoadAppIcon();
+        appIcon = AppIcon.Load();
         Icon = appIcon;
         Text = "XivBackup"; ClientSize = new(1080, 760); MinimumSize = new(920, 720);
         StartPosition = FormStartPosition.CenterScreen;
@@ -558,13 +558,6 @@ internal sealed partial class MainForm : Form
         });
         layoutMotion = handle.Done ? null : handle;
         if (handle.Done) layoutCancelCleanup = null;
-    }
-
-    static Icon LoadAppIcon()
-    {
-        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("XivBackup.ico")
-            ?? throw new InvalidOperationException("Embedded application icon is missing.");
-        return new Icon(stream);
     }
 
     protected override void Dispose(bool disposing)

@@ -145,8 +145,33 @@ internal static class AppPresentationTests
         using var temp = new TempDirectory();
         using var form = new MainForm(BackupConfig.Defaults(temp.Path), new BackupService(), temp.Path,
             null, new Version(1, 0, 0, 0), _ => true, () => false);
-        Assert.True(form.Icon is not null);
-        using var bitmap = form.Icon!.ToBitmap();
+        AssertBrandMarkIcon(form.Icon);
+        return Task.CompletedTask;
+    }
+
+    public static Task DialogsUseBrandMarkWindowIcon()
+    {
+        using var temp = new TempDirectory();
+        string modsDir = Path.Combine(temp.Path, "mods");
+        string launcher = Path.Combine(temp.Path, "launcher");
+        string output = Path.Combine(temp.Path, "out");
+        string dataDir = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(modsDir); Directory.CreateDirectory(launcher);
+        Directory.CreateDirectory(output); Directory.CreateDirectory(dataDir);
+        using var fonts = new UiFonts();
+        using var compare = new CompareRestoreDialog(ThemePalette.For("Dark"), fonts, 1.0,
+            modsDir, launcher, output, dataDir);
+        AssertBrandMarkIcon(compare.Icon);
+        using var password = new BackupPasswordDialog(ThemePalette.For("Light"), fonts, 1.0,
+            PasswordDialogMode.Prompt, "Encrypted backup", "Enter the password.", "Compare");
+        AssertBrandMarkIcon(password.Icon);
+        return Task.CompletedTask;
+    }
+
+    static void AssertBrandMarkIcon(Icon? icon)
+    {
+        Assert.True(icon is not null);
+        using var bitmap = icon!.ToBitmap();
         var palette = ThemePalette.For("Dark");
         int top = Math.Max(1, bitmap.Height / 10);
         Assert.Equal(palette["Accent"].ToArgb(), bitmap.GetPixel(bitmap.Width / 2, top).ToArgb());
@@ -158,7 +183,6 @@ internal static class AppPresentationTests
                 ink = pixel.R < 100 && pixel.G < 100 && pixel.B < 100;
             }
         Assert.True(ink);
-        return Task.CompletedTask;
     }
 
     static Bitmap RenderControl(Control control)
