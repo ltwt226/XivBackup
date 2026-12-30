@@ -6,13 +6,62 @@ namespace XivBackup.Tests;
 
 internal static class AppPresentationTests
 {
-    public static Task PaletteInputBordersMeetContrast()
+    static readonly Dictionary<string, (string Light, string Dark)> ExpectedPalette = new()
     {
+        ["Background"] = ("#F5F4F1", "#161615"),
+        ["Surface"] = ("#FFFFFF", "#1E1E1C"),
+        ["Input"] = ("#FAF9F7", "#252422"),
+        ["Ink"] = ("#1C1B19", "#F3F1EC"),
+        ["Muted"] = ("#636059", "#B4AFA6"),
+        ["Border"] = ("#E2DFD9", "#302E2B"),
+        ["BorderStrong"] = ("#8A857B", "#888379"),
+        ["Accent"] = ("#6F3A78", "#DCA8E8"),
+        ["PrimaryText"] = ("#FFFFFF", "#1C1020"),
+        ["Hover"] = ("#EFECE7", "#2B2A27"),
+        ["PrimaryHover"] = ("#5E3065", "#E8C2F2"),
+        ["DisabledBack"] = ("#F0EEE9", "#252421"),
+        ["DisabledText"] = ("#6B6760", "#959087"),
+        ["Log"] = ("#FAF9F7", "#121211"),
+        ["LogText"] = ("#2A2825", "#E7E5DF"),
+        ["ReadyText"] = ("#6F3A78", "#DCA8E8"),
+        ["SuccessText"] = ("#1E6B47", "#84D6A7"),
+        ["WarningText"] = ("#7A5200", "#EDCF7B"),
+        ["FailedText"] = ("#B3261E", "#FF9E97"),
+        ["RunningText"] = ("#6F3A78", "#DCA8E8")
+    };
+
+    public static Task PaletteUsesExpectedTokens()
+    {
+        foreach (var (key, values) in ExpectedPalette)
+        {
+            Assert.Equal(ColorTranslator.FromHtml(values.Light).ToArgb(), ThemePalette.For("Light")[key].ToArgb());
+            Assert.Equal(ColorTranslator.FromHtml(values.Dark).ToArgb(), ThemePalette.For("Dark")[key].ToArgb());
+        }
+        return Task.CompletedTask;
+    }
+
+    public static Task PaletteMeetsContrast()
+    {
+        var textPairs = new[] {
+            ("Ink","Background"), ("Ink","Surface"), ("Ink","Input"), ("Ink","Hover"),
+            ("Muted","Background"), ("Muted","Surface"), ("Muted","Input"),
+            ("PrimaryText","Accent"), ("PrimaryText","PrimaryHover"), ("LogText","Log"),
+            ("DisabledText","DisabledBack"), ("DisabledText","Surface"),
+            ("ReadyText","Background"), ("ReadyText","Surface"),
+            ("RunningText","Background"), ("RunningText","Surface"),
+            ("SuccessText","Background"), ("SuccessText","Surface"),
+            ("WarningText","Background"), ("WarningText","Surface"),
+            ("FailedText","Background"), ("FailedText","Surface")
+        };
+        var uiPairs = new[] {
+            ("Accent","Background"), ("Accent","Surface"), ("Accent","Input"),
+            ("BorderStrong","Surface"), ("BorderStrong","Input")
+        };
         foreach (var theme in new[] { "Light", "Dark" })
         {
-            var palette = ThemePalette.For(theme);
-            foreach (var background in new[] { "Surface", "Input" })
-                Assert.True(Contrast(palette["BorderStrong"], palette[background]) >= 3.0);
+            var p = ThemePalette.For(theme);
+            foreach (var (fg, bg) in textPairs) Assert.True(Contrast(p[fg], p[bg]) >= 4.5);
+            foreach (var (fg, bg) in uiPairs) Assert.True(Contrast(p[fg], p[bg]) >= 3.0);
         }
         return Task.CompletedTask;
     }

@@ -83,17 +83,17 @@ internal sealed class RoundedSurface : Panel
 
 internal sealed class BrandMark : Control
 {
-    Color start, end, ink;
+    Color accent, ink;
     public BrandMark() => SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-    public void ApplyPalette(ThemePalette p) { start = p["BrandStart"]; end = p["BrandEnd"]; ink = Color.White; Invalidate(); }
+    public void ApplyPalette(ThemePalette p) { accent = p["Accent"]; ink = p["PrimaryText"]; Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Width < 3 || Height < 3) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), UiDrawing.Scale(this, 13));
-        using var fill = new LinearGradientBrush(ClientRectangle, start, end, 35f);
+        using var shape = UiDrawing.Rounded(new(0, 0, Width - 1, Height - 1), UiDrawing.Scale(this, 8));
+        using var fill = new SolidBrush(accent);
         g.FillPath(fill, shape);
         var state = g.Save();
         g.ScaleTransform(Width / 48f, Height / 48f);

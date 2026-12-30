@@ -59,7 +59,8 @@ internal static class Program
             ("Blank launcher avoids relative Dalamud config reads", BackupTests.BlankLauncherDoesNotReadRelativeDalamudConfig),
             ("Canceled run carries log path", BackupTests.CanceledRunCarriesLogPath),
             ("Invalid data failure returns result and log", BackupTests.InvalidDataFailureReturnsResultAndLog),
-            ("Palette input borders meet contrast", AppPresentationTests.PaletteInputBordersMeetContrast),
+            ("Palette uses plum and neutral tokens", AppPresentationTests.PaletteUsesExpectedTokens),
+            ("Palette meets contrast requirements", AppPresentationTests.PaletteMeetsContrast),
             ("Progress bar exposes accessible value", AppPresentationTests.ProgressBarExposesAccessibleValue),
         };
         int failed = 0;
