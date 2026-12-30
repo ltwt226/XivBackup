@@ -43,6 +43,9 @@ internal sealed class UiFonts : IDisposable
         ];
     }
 
+    public static double PointScale(int zoomPercent, int deviceDpi, int systemDpi) =>
+        (zoomPercent / 100.0) * (deviceDpi / (double)Math.Max(1, systemDpi));
+
     public Font Get(UiFontRole role) => fonts[(int)role];
 
     static Font Make(string family, float size, FontStyle style) =>

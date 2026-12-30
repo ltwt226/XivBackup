@@ -10,6 +10,7 @@ internal sealed partial class MainForm : Form
     readonly BackupConfig config;
     readonly BackupService service;
     readonly string dataDir;
+    readonly int systemDpi;
     UiFonts fonts;
     readonly List<(Control Control, UiFontRole Role)> fontBindings = [];
     readonly ToolTip tips = new();
@@ -47,12 +48,14 @@ internal sealed partial class MainForm : Form
     internal double ZoomFactor => zoomPercent / 100.0;
 
     public MainForm(BackupConfig config, BackupService service, string dataDir, UpdateChecker? checker = null,
-        Version? currentVersion = null, Func<string, bool>? launchInstaller = null, Func<bool?>? isWindowsDark = null)
+        Version? currentVersion = null, Func<string, bool>? launchInstaller = null, Func<bool?>? isWindowsDark = null,
+        int? systemDpiOverride = null)
     {
         this.config = config; this.service = service; this.dataDir = dataDir;
+        systemDpi = systemDpiOverride is > 0 ? systemDpiOverride.Value : WindowsDpi.SystemDpi();
         zoomPercent = BackupConfig.NormalizeZoomPercent(config.ZoomPercent);
         config.ZoomPercent = zoomPercent;
-        fonts = new UiFonts(ZoomFactor);
+        fonts = new UiFonts(UiFonts.PointScale(zoomPercent, DeviceDpi, systemDpi));
         InitializeUpdateServices(checker, currentVersion, launchInstaller);
         var readWindowsTheme = isWindowsDark ?? new Func<bool?>(WindowsTheme.IsDarkAppTheme);
         palette = ThemePalette.For(ThemeResolver.Resolve(config.Theme, readWindowsTheme));
@@ -475,7 +478,7 @@ internal sealed partial class MainForm : Form
         zoomPercent = normalized;
         config.ZoomPercent = zoomPercent;
         var oldFonts = fonts;
-        fonts = new UiFonts(ZoomFactor);
+        fonts = new UiFonts(UiFonts.PointScale(zoomPercent, DeviceDpi, systemDpi));
         SuspendLayout();
         try
         {

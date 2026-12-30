@@ -176,4 +176,26 @@ internal static class ConfigTests
         Assert.Equal(100, ConfigStore.Load(temp.Path).ZoomPercent);
         return Task.CompletedTask;
     }
+    public static Task SchemaInvalidZoomPreservesOtherSettings()
+    {
+        using var temp = new TempDirectory();
+        (string Json, int Expected)[] cases =
+        [
+            ("\"150\"", 150),
+            ("null", 100),
+            ("100.0", 100),
+            ("\"bogus\"", 100),
+            ("true", 100)
+        ];
+        foreach (var (json, expected) in cases)
+        {
+            File.WriteAllText(Path.Combine(temp.Path, "config.json"),
+                $"{{\"Theme\":\"Dark\",\"ZoomPercent\":{json},\"ModsDir\":\"D:\\\\Mods\"}}");
+            var loaded = ConfigStore.Load(temp.Path);
+            Assert.Equal(expected, loaded.ZoomPercent);
+            Assert.Equal("Dark", loaded.Theme);
+            Assert.Equal(@"D:\Mods", loaded.ModsDir);
+        }
+        return Task.CompletedTask;
+    }
 }
