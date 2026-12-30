@@ -151,6 +151,17 @@ internal static class UiMotion
     static void OnTick()
     {
         if (Active.Count == 0) { timer?.Stop(); return; }
+        if (!AnimationsEnabled)
+        {
+            foreach (var track in Active.ToArray())
+            {
+                if (track.Done) continue;
+                track.Apply(track.To);
+                Complete(track);
+            }
+            if (Active.Count == 0) timer?.Stop();
+            return;
+        }
         long now = Stopwatch.GetTimestamp();
         foreach (var track in Active.ToArray())
         {

@@ -86,7 +86,9 @@ internal sealed class ThemeButton : Button
         {
             hoverMotion?.Cancel(); hoverMotion = null;
             pressMotion?.Cancel(); pressMotion = null;
-            hoverAmount = pressAmount = 0;
+            focusMotion?.Cancel(); focusMotion = null;
+            emphasisMotion?.Cancel(); emphasisMotion = null;
+            hoverAmount = pressAmount = focusAmount = emphasisAmount = 0;
         }
         Invalidate();
     }
@@ -95,7 +97,7 @@ internal sealed class ThemeButton : Button
     {
         emphasisMotion?.Cancel();
         emphasisMotion = null;
-        if (!UiMotion.ShouldAnimate(this))
+        if (!Enabled || !UiMotion.ShouldAnimate(this))
         {
             emphasisAmount = 0;
             Invalidate();
@@ -132,7 +134,7 @@ internal sealed class ThemeButton : Button
             using var border = new Pen(edgeColor, UiDrawing.Scale(this, 1));
             g.DrawPath(border, shape);
         }
-        if (emphasisAmount > 0.001)
+        if (enabled && emphasisAmount > 0.001)
         {
             int alpha = (int)Math.Round(255 * Math.Clamp(emphasisAmount, 0, 1));
             using var flash = new Pen(Color.FromArgb(alpha, p["Accent"]), UiDrawing.Scale(this, 1));
@@ -153,7 +155,7 @@ internal sealed class ThemeButton : Button
         }
         if (textWidth > 0)
             TextRenderer.DrawText(g, Text, Font, new Rectangle(left, pressOffset, Math.Max(0, Width - left - UiDrawing.Scale(this, 4)), Height), text, flags | TextFormatFlags.EndEllipsis);
-        if (focusAmount > 0.001 && ShowFocusCues)
+        if (enabled && focusAmount > 0.001 && ShowFocusCues)
         {
             int inset = UiDrawing.Scale(this, 2);
             using var focus = UiDrawing.Rounded(new(inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1), UiDrawing.Scale(this, 3));

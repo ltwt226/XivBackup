@@ -174,7 +174,8 @@ internal sealed class OptionCheckBox : CheckBox
         if (!Enabled)
         {
             hoverMotion?.Cancel(); hoverMotion = null;
-            hoverAmount = 0;
+            focusMotion?.Cancel(); focusMotion = null;
+            hoverAmount = focusAmount = 0;
         }
         Invalidate();
     }
@@ -227,7 +228,7 @@ internal sealed class OptionCheckBox : CheckBox
         TextRenderer.DrawText(g, Text, Font, title, Enabled ? p["Ink"] : p["DisabledText"], TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         using var detailFont = new Font(Font.FontFamily, Math.Max(8f, Font.Size - 1.5f), FontStyle.Regular);
         TextRenderer.DrawText(g, Detail, detailFont, detail, Enabled ? p["Muted"] : p["DisabledText"], TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        if (focusAmount > 0.001 && ShowFocusCues)
+        if (Enabled && focusAmount > 0.001 && ShowFocusCues)
         {
             int margin = s(1);
             using var focus = UiDrawing.Rounded(new(margin, margin, Width - margin * 2 - 1, Height - margin * 2 - 1), s(4));
@@ -247,12 +248,24 @@ internal sealed class StatusMark : Control
     public StatusMark() { TabStop = false; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); }
     public void SetColor(Color value) { color = value; Invalidate(); }
 
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        base.OnEnabledChanged(e);
+        if (!Enabled)
+        {
+            pulseMotion?.Cancel();
+            pulseMotion = null;
+            pulseProgress = 0;
+        }
+        Invalidate();
+    }
+
     internal void Pulse()
     {
         pulseMotion?.Cancel();
         pulseMotion = null;
         pulseProgress = 0;
-        if (!UiMotion.ShouldAnimate(this)) { Invalidate(); return; }
+        if (!Enabled || !UiMotion.ShouldAnimate(this)) { Invalidate(); return; }
         var handle = UiMotion.Animate(this, 0, 1, UiMotion.PulseMs, UiMotion.Standard,
             value => { pulseProgress = value; Invalidate(); },
             () => { pulseProgress = 0; pulseMotion = null; Invalidate(); });
@@ -262,21 +275,23 @@ internal sealed class StatusMark : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        int maxSize = Math.Max(1, Math.Min(Width, Height));
-        int size = Math.Min(UiDrawing.Scale(this, 8), maxSize);
-        if (pulseProgress > 0.001)
+        int controlSize = Math.Max(1, Math.Min(Width, Height));
+        float size = Math.Min(UiDrawing.Scale(this, 8), controlSize);
+        float centerX = Width / 2f, centerY = Height / 2f;
+        float stroke = Math.Max(1, UiDrawing.Scale(this, 1));
+        if (Enabled && pulseProgress > 0.001)
         {
             float p = (float)Math.Clamp(pulseProgress, 0, 1);
-            float diameter = size + Math.Max(0, maxSize - size) * p;
+            float maxDiameter = Math.Max(size, controlSize - stroke - 2);
+            float diameter = size + Math.Max(0, maxDiameter - size) * p;
             if (diameter > size)
             {
                 int alpha = (int)Math.Round(255 * (1 - p));
-                using var ring = new Pen(Color.FromArgb(Math.Clamp(alpha, 0, 255), color.R, color.G, color.B),
-                    Math.Max(1, UiDrawing.Scale(this, 1)));
-                e.Graphics.DrawEllipse(ring, (size - diameter) / 2f, (Height - diameter) / 2f, diameter, diameter);
+                using var ring = new Pen(Color.FromArgb(Math.Clamp(alpha, 0, 255), color.R, color.G, color.B), stroke);
+                e.Graphics.DrawEllipse(ring, centerX - diameter / 2f, centerY - diameter / 2f, diameter, diameter);
             }
         }
         using var fill = new SolidBrush(color);
-        e.Graphics.FillEllipse(fill, 0, (Height - size) / 2, size, size);
+        e.Graphics.FillEllipse(fill, centerX - size / 2f, centerY - size / 2f, size, size);
     }
 }
