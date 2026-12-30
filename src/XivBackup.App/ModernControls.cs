@@ -33,8 +33,9 @@ internal static class UiDrawing
                 graphics.DrawLines(pen, [new PointF(2, 6), new(8, 6), new(10, 8), new(18, 8), new(17, 16), new(2, 16), new(2, 6)]);
                 break;
             case ButtonIcon.Moon:
-                graphics.DrawArc(pen, 3, 3, 14, 14, 55, 250);
-                graphics.DrawArc(pen, 8, 1, 10, 12, 100, 145);
+                // Both arcs share the same tips so the crescent outline closes cleanly.
+                graphics.DrawArc(pen, 3, 3, 14, 14, 50, 260);
+                graphics.DrawArc(pen, 7, 4.3333f, 11.3334f, 11.3334f, 71.13f, 217.74f);
                 break;
             case ButtonIcon.Sun:
                 graphics.DrawEllipse(pen, 6, 6, 8, 8);
