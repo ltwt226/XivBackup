@@ -80,6 +80,17 @@ Run `dotnet run --project tests/XivBackup.UiSmoke -- history` (or run the app wi
 - [ ] Start a backup while verification is in flight: verification is cancelled without stale status or row results, the panel switches to Activity log, and returning to Recent backups during the run disables Verify/Delete/Clean up until it finishes. Refresh or switch modes during verification and confirm stale results are ignored.
 - [ ] Navigate the header and history controls with Tab and arrow keys; confirm visible focus cues, accessible names, polite status announcements for verify/delete/cleanup, and contrast in both themes.
 
+## View manifest
+
+Run `dotnet run --project tests/XivBackup.UiSmoke -- manifest` (synthetic temp data only; the pre-created encrypted backup uses password `xivbackup-smoke-pass`).
+
+- [ ] In both themes at normal size, minimum window size and every zoom preset (80–150%), confirm **View manifest** sits after **Open report** in the Recent backups toolbar, all toolbar labels fit without clipping or overlap, and the button is disabled only when no row is selected or a conflicting operation (scan, verify, decrypt, cleanup, backup run, install, close or another manifest view) is active.
+- [ ] Select the plain synthetic backup containing `manifest/mods.html` and choose **View manifest**: confirm the default browser opens the self-contained manifest extracted to `%TEMP%\XivBackup\manifests\<backup-stem>\mods.html`. Select the backup without a manifest and confirm a clear message is shown and no browser opens.
+- [ ] Select the encrypted synthetic backup, choose **View manifest**, enter a wrong password and confirm the inline error `Incorrect password, or the encrypted header is damaged.` allows retry; confirm the correct password opens the manifest and Cancel/Escape leaves no temp file. Confirm the password never appears in the log, status or `config.json`.
+- [ ] With a corrupt or truncated backup selected, confirm **View manifest** reports a clear error without opening the browser or leaving `.tmp` files; with the selected file removed, confirm the missing-file message and history refresh.
+- [ ] During prompting or extraction, confirm conflicting actions (Verify, Open report, Decrypt, Reveal, Delete, Clean up now, Refresh, Create Backup, Compare / Restore) are disabled; switching to Activity log or closing cancels the work without opening the browser and cleans up temp files.
+- [ ] Tab through the toolbar and confirm the order Verify → Open report → View manifest → Decrypt → Reveal → Delete → Keep last → Clean up now with visible focus cues; check the accessible name `View manifest for selected backup`, tooltip text, hover/press/focus motion and reduced-motion snapping.
+
 ## Compare and restore
 
 Run `dotnet run --project tests/XivBackup.UiSmoke -- restore` (synthetic temp data only) and also run a normal synthetic scenario to check the main action row.
