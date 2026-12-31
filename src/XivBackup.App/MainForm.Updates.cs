@@ -74,7 +74,7 @@ internal sealed partial class MainForm
 
     void StartUpdate(Func<CancellationToken, Task> work, bool install, bool reportErrors)
     {
-        if (updateWork is not null || closing || (install && active is not null)) return;
+        if (updateWork is not null || closing || (install && (active is not null || manifestBusy))) return;
         installFlow = install;
         closeAfterUpdate = false;
         updateCancellation = new CancellationTokenSource();
@@ -147,9 +147,10 @@ internal sealed partial class MainForm
     void RefreshUpdateActions()
     {
         checkUpdates.Enabled = updateWork is null && !closing;
-        updateAction.Enabled = !closing && (installFlow || (updateWork is null && (active is null || availableUpdate?.InstallerUrl is null)));
-        run.Enabled = active is null && !installFlow && !closing;
-        compareRestore.Enabled = active is null && !installFlow && !closing;
+        updateAction.Enabled = !closing && (installFlow || (updateWork is null && (active is null || availableUpdate?.InstallerUrl is null) && !manifestBusy));
+        run.Enabled = active is null && !installFlow && !closing && !manifestBusy;
+        compareRestore.Enabled = active is null && !installFlow && !closing && !manifestBusy;
+        UpdateHistoryActions();
     }
 
     void OnUpdateAction()

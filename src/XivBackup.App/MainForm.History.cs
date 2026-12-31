@@ -18,6 +18,7 @@ internal sealed partial class MainForm
     readonly BackupHistoryList backupList = new() { Dock = DockStyle.Fill, Margin = Padding.Empty, AccessibleName = "Recent backups" };
     readonly ThemeButton verifyBackup = new() { Text = "Verify", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
     readonly ThemeButton openReport = new() { Text = "Open report", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
+    readonly ThemeButton viewManifest = new() { Text = "View manifest", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
     readonly ThemeButton decryptBackup = new() { Text = "Decrypt", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
     readonly ThemeButton revealBackup = new() { Text = "Reveal", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
     readonly ThemeButton deleteBackup = new() { Text = "Delete", Dock = DockStyle.Fill, Margin = new(0, 2, 4, 2) };
@@ -27,7 +28,8 @@ internal sealed partial class MainForm
     readonly Dictionary<string, CachedVerification> verificationCache = new(StringComparer.OrdinalIgnoreCase);
     IReadOnlyList<BackupHistoryEntry> historyEntries = [];
     string historyHintText = "";
-    bool recentBackupsMode, verifyingBackup, historyBusy;
+    bool recentBackupsMode, verifyingBackup, historyBusy, manifestBusy = false;
+    Task? manifestWork;
     string? statusBeforeVerifyKind, statusBeforeVerifyText;
 
     internal bool RecentBackupsMode => recentBackupsMode;
@@ -50,57 +52,70 @@ internal sealed partial class MainForm
         historyLayout.RowStyles.Add(new(SizeType.Absolute, 32));
         historyLayout.RowStyles.Add(new(SizeType.Percent, 100));
 
-        var toolbar = Grid(10, 1);
+        var toolbar = Grid(11, 1);
         toolbar.Tag = "surface";
         toolbar.Dock = DockStyle.Fill;
         toolbar.Margin = Padding.Empty;
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 70));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 110));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 82));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 68));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 68));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 62));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 106));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 120));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 76));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 67));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 67));
         toolbar.ColumnStyles.Add(new(SizeType.Percent, 100));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 78));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 56));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 108));
-        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 118));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 68));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 44));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 100));
+        toolbar.ColumnStyles.Add(new(SizeType.Absolute, 116));
         toolbar.RowStyles.Add(new(SizeType.Percent, 100));
         historyLayout.Controls.Add(toolbar, 0, 0);
 
         BindFont(verifyBackup, UiFontRole.BodyStrong);
         BindFont(openReport, UiFontRole.BodyStrong);
+        BindFont(viewManifest, UiFontRole.BodyStrong);
         BindFont(decryptBackup, UiFontRole.BodyStrong);
         BindFont(revealBackup, UiFontRole.BodyStrong);
         BindFont(deleteBackup, UiFontRole.BodyStrong);
         BindFont(cleanUpBackups, UiFontRole.BodyStrong);
         verifyBackup.AccessibleName = "Verify selected backup";
         openReport.AccessibleName = "Open report for selected backup";
+        viewManifest.AccessibleName = "View manifest for selected backup";
         decryptBackup.AccessibleName = "Decrypt selected backup";
         revealBackup.AccessibleName = "Reveal selected backup";
         deleteBackup.AccessibleName = "Delete selected backup";
         cleanUpBackups.AccessibleName = "Clean up old backups";
         tips.SetToolTip(verifyBackup, "Check the selected backup against its checksum manifest");
         tips.SetToolTip(openReport, "Open the selected backup's report");
+        tips.SetToolTip(viewManifest, "Open manifest/mods.html from the selected backup in your browser");
         tips.SetToolTip(decryptBackup, "Save an unencrypted copy of the selected encrypted backup");
         tips.SetToolTip(revealBackup, "Show the selected backup in Explorer");
         tips.SetToolTip(deleteBackup, "Delete the selected backup");
         tips.SetToolTip(cleanUpBackups, "Delete backups older than the Keep last count");
+        verifyBackup.TabIndex = 0;
+        openReport.TabIndex = 1;
+        viewManifest.TabIndex = 2;
+        decryptBackup.TabIndex = 3;
+        revealBackup.TabIndex = 4;
+        deleteBackup.TabIndex = 5;
+        keepLastBackups.TabIndex = 6;
+        cleanUpBackups.TabIndex = 7;
         toolbar.Controls.Add(verifyBackup, 0, 0);
         toolbar.Controls.Add(openReport, 1, 0);
-        toolbar.Controls.Add(decryptBackup, 2, 0);
-        toolbar.Controls.Add(revealBackup, 3, 0);
-        toolbar.Controls.Add(deleteBackup, 4, 0);
+        toolbar.Controls.Add(viewManifest, 2, 0);
+        toolbar.Controls.Add(decryptBackup, 3, 0);
+        toolbar.Controls.Add(revealBackup, 4, 0);
+        toolbar.Controls.Add(deleteBackup, 5, 0);
 
         var keepLabel = new Label { Text = "Keep last", Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new(8, 0, 2, 0) };
         BindFont(keepLabel, UiFontRole.Caption);
-        toolbar.Controls.Add(keepLabel, 6, 0);
+        toolbar.Controls.Add(keepLabel, 7, 0);
         var keepFrame = FieldFrame(keepLastBackups, "Keep last backups, 0 keeps all");
         keepFrame.Margin = new(0, 2, 4, 2);
-        toolbar.Controls.Add(keepFrame, 7, 0);
+        toolbar.Controls.Add(keepFrame, 8, 0);
         var backupsLabel = new Label { Text = "backups (0 = all)", Tag = "muted", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new(0, 0, 2, 0) };
         BindFont(backupsLabel, UiFontRole.Caption);
-        toolbar.Controls.Add(backupsLabel, 8, 0);
-        toolbar.Controls.Add(cleanUpBackups, 9, 0);
+        toolbar.Controls.Add(backupsLabel, 9, 0);
+        toolbar.Controls.Add(cleanUpBackups, 10, 0);
         tips.SetToolTip(keepLastBackups, "Keep this many newest backups (0 keeps all). Older backups are removed after a successful backup.");
 
         BindFont(backupList, UiFontRole.Body);
@@ -113,6 +128,7 @@ internal sealed partial class MainForm
 
         verifyBackup.Click += async (_, _) => await VerifySelectedBackupAsync();
         openReport.Click += async (_, _) => await OpenSelectedReportAsync();
+        viewManifest.Click += async (_, _) => await StartSelectedManifestAsync();
         decryptBackup.Click += async (_, _) => await DecryptSelectedBackupAsync();
         revealBackup.Click += (_, _) => RevealSelectedBackup();
         deleteBackup.Click += (_, _) => DeleteSelectedBackup();
@@ -431,21 +447,135 @@ internal sealed partial class MainForm
         bool selected = backupList.SelectedRow is not null;
         bool backupActive = active is not null;
         bool opActive = historySlot.IsActive;
-        bool scanning = opActive && !verifyingBackup && !historyBusy;
+        bool manifestActive = manifestBusy;
+        bool scanning = opActive && !verifyingBackup && !historyBusy && !manifestBusy;
         bool canModify = selected && !opActive && !backupActive;
-        verifyBackup.Enabled = canModify;
-        decryptBackup.Enabled = canModify && backupList.SelectedRow?.Entry.Encrypted == true;
-        deleteBackup.Enabled = canModify;
-        openReport.Enabled = selected && !historyBusy && !scanning;
-        revealBackup.Enabled = selected && !historyBusy && !scanning;
+        verifyBackup.Enabled = canModify && !manifestActive;
+        decryptBackup.Enabled = canModify && backupList.SelectedRow?.Entry.Encrypted == true && !manifestActive;
+        deleteBackup.Enabled = canModify && !manifestActive;
+        openReport.Enabled = selected && !historyBusy && !scanning && !manifestActive;
+        revealBackup.Enabled = selected && !historyBusy && !scanning && !manifestActive;
+        refreshBackups.Enabled = !manifestActive;
+        viewManifest.Enabled = selected && !historyBusy && !scanning && !opActive && !backupActive &&
+            !installFlow && !closing && !manifestActive;
         bool cleanupEligible = false;
         string folder = output.Text.Trim();
-        if (!opActive && !backupActive && config.KeepLastBackups > 0 && !string.IsNullOrWhiteSpace(folder))
+        if (!opActive && !backupActive && !manifestActive && config.KeepLastBackups > 0 && !string.IsNullOrWhiteSpace(folder))
         {
             try { cleanupEligible = BackupRetention.Plan(folder, config.KeepLastBackups).Count > 0; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { cleanupEligible = false; }
         }
         cleanUpBackups.Enabled = cleanupEligible;
+    }
+
+    internal Task<bool> StartSelectedManifestAsync(
+        Func<string, string, string, string?, string?>? promptPassword = null,
+        Action<string>? openPath = null,
+        Action<string, string>? showError = null,
+        Func<string, string?, CancellationToken, Task<string>>? extract = null)
+    {
+        if (manifestWork is not null) return Task.FromResult(false);
+        var task = OpenSelectedManifestAsync(promptPassword, openPath, showError, extract);
+        manifestWork = task;
+        _ = TrackManifestAsync(task);
+        return task;
+    }
+
+    async Task TrackManifestAsync(Task<bool> task)
+    {
+        try { await task; }
+        catch (Exception) { }
+        finally
+        {
+            if (ReferenceEquals(manifestWork, task)) manifestWork = null;
+        }
+    }
+
+    async Task<bool> OpenSelectedManifestAsync(
+        Func<string, string, string, string?, string?>? promptPassword,
+        Action<string>? openPath,
+        Action<string, string>? showError,
+        Func<string, string?, CancellationToken, Task<string>>? extract)
+    {
+        if (active is not null || installFlow || closing || manifestBusy || historySlot.IsActive) return false;
+        if (backupList.SelectedRow is not { } row) return false;
+        string path = row.Entry.Path;
+        string fileName = row.Entry.FileName;
+        bool encrypted = row.Entry.Encrypted;
+        var prompt = promptPassword ?? ((title, message, accept, error) => PromptArchivePassword(title, message, accept, error));
+        var open = openPath ?? (pathValue => OpenPath(pathValue));
+        var reportError = showError ?? ((title, message) => MessageBox.Show(this, message, title,
+            MessageBoxButtons.OK, MessageBoxIcon.Warning));
+        if (!File.Exists(path))
+        {
+            const string missing = "The backup file no longer exists.";
+            SetStatus("Failed", missing);
+            reportError("Cannot view manifest", missing);
+            if (IsHandleCreated && !IsDisposed && !Disposing) _ = RefreshHistoryAsync();
+            return false;
+        }
+
+        manifestBusy = true;
+        UpdateHistoryActions();
+        RefreshUpdateActions();
+        var (epoch, source) = historySlot.Begin();
+        var token = source.Token;
+        string? passwordError = null;
+        try
+        {
+            while (true)
+            {
+                if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return false;
+                string? password = null;
+                if (encrypted)
+                {
+                    password = prompt("View encrypted manifest",
+                        $"Enter the password to view the mod manifest for {fileName}.", "View manifest", passwordError);
+                    if (password is null) return false;
+                    if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return false;
+                }
+                try
+                {
+                    string extracted = extract is not null
+                        ? await extract(path, password, token)
+                        : await Task.Run(() => BackupArchiveExtractor.ExtractManifestHtmlToTempAsync(path, password, token), token);
+                    if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return false;
+                    open(extracted);
+                    return true;
+                }
+                catch (BackupPasswordRequiredException ex)
+                {
+                    passwordError = ex.Message;
+                    encrypted = true;
+                }
+                catch (BackupPasswordException ex) when (encrypted)
+                {
+                    passwordError = ex.Message;
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
+                }
+                catch (Exception ex) when (ex is InvalidDataException or BackupEncryptedDataException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or ArgumentException)
+                {
+                    if (token.IsCancellationRequested || !historySlot.IsCurrent(epoch) || IsDisposed || Disposing) return false;
+                    SetStatus("Failed", ex.Message);
+                    reportError("Cannot view manifest", ex.Message);
+                    return false;
+                }
+            }
+        }
+        finally
+        {
+            source.Dispose();
+            historySlot.Complete(epoch);
+            manifestBusy = false;
+            if (!IsDisposed && !Disposing)
+            {
+                UpdateHistoryActions();
+                RefreshUpdateActions();
+            }
+        }
     }
 
     void RebuildHistoryRows(string? selectPath)
@@ -545,47 +675,11 @@ internal sealed partial class MainForm
         }
     }
 
-    internal static async Task<string> ExtractReportToTempAsync(string zipPath, string? password, CancellationToken token)
-    {
-        string text;
-        using (var archive = await BackupArchiveReader.OpenAsync(zipPath, password, token))
-        {
-            var entry = archive.FindEntry(BackupFormat.ReportEntry)
-                ?? throw new InvalidDataException("This backup has no manifest/backup-report.txt.");
-            await using var stream = entry.Open();
-            using var reader = new StreamReader(stream, Encoding.UTF8, true);
-            text = await reader.ReadToEndAsync(token);
-        }
-        string directory = Path.Combine(Path.GetTempPath(), "XivBackup", "reports");
-        Directory.CreateDirectory(directory);
-        string reportPath = Path.Combine(directory, Path.GetFileNameWithoutExtension(zipPath) + "-backup-report.txt");
-        await File.WriteAllTextAsync(reportPath, text, token);
-        return reportPath;
-    }
+    internal static Task<string> ExtractReportToTempAsync(string zipPath, string? password, CancellationToken token) =>
+        BackupArchiveExtractor.ExtractReportToTempAsync(zipPath, password, token);
 
-    internal static string ExtractReportToTemp(string zipPath)
-    {
-        string text;
-        try
-        {
-            using var zip = ZipFile.OpenRead(zipPath);
-            var entry = zip.Entries.FirstOrDefault(e => e.FullName == BackupFormat.ReportEntry)
-                ?? throw new InvalidDataException("This backup has no manifest/backup-report.txt.");
-            using var stream = entry.Open();
-            using var reader = new StreamReader(stream, Encoding.UTF8, true);
-            text = reader.ReadToEnd();
-        }
-        catch (InvalidDataException) { throw; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
-        {
-            throw new InvalidDataException("Cannot read backup report: " + ex.Message, ex);
-        }
-        string directory = Path.Combine(Path.GetTempPath(), "XivBackup", "reports");
-        Directory.CreateDirectory(directory);
-        string reportPath = Path.Combine(directory, Path.GetFileNameWithoutExtension(zipPath) + "-backup-report.txt");
-        File.WriteAllText(reportPath, text);
-        return reportPath;
-    }
+    internal static string ExtractReportToTemp(string zipPath) =>
+        BackupArchiveExtractor.ExtractReportToTempAsync(zipPath, null, CancellationToken.None).GetAwaiter().GetResult();
 
     async Task OpenSelectedReportAsync()
     {

@@ -650,7 +650,7 @@ internal sealed partial class MainForm : Form
     };
     async Task RunBackup()
     {
-        if (active is not null || installFlow || closing) return;
+        if (active is not null || installFlow || closing || manifestBusy) return;
         string? backupPassword = null;
         if (encryptBackup.Checked)
         {
@@ -708,13 +708,18 @@ internal sealed partial class MainForm : Form
     }
     async void OnClosing(object? sender, FormClosingEventArgs e)
     {
-        if (allowClose || (active is null && updateWork is null)) return;
+        if (allowClose || (active is null && updateWork is null && manifestWork is null)) return;
         e.Cancel = true;
         if (closing) return;
         if (active is not null && MessageBox.Show(this, "A backup is running. Cancel it and close?", "XivBackup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        closing = true; cancellation?.Cancel(); updateCancellation?.Cancel();
+        closing = true;
+        cancellation?.Cancel(); updateCancellation?.Cancel();
+        if (manifestWork is not null) historySlot.Cancel();
+        UpdateHistoryActions();
+        RefreshUpdateActions();
         try { if (active is not null) await active; } catch (Exception) { }
         try { if (updateWork is not null) await updateWork; } catch (Exception) { }
+        try { if (manifestWork is not null) await manifestWork; } catch (Exception) { }
         allowClose = true; BeginInvoke(Close);
     }
     void OpenPath(string path)
@@ -730,7 +735,7 @@ internal sealed partial class MainForm : Form
 
     internal void ShowCompareRestoreDialog(string? initialBackupPath = null)
     {
-        if (active is not null || installFlow || closing) return;
+        if (active is not null || installFlow || closing || manifestBusy) return;
         string? initial = initialBackupPath ?? (recentBackupsMode ? backupList.SelectedPath : null);
         using var dialog = new CompareRestoreDialog(palette, fonts, ZoomFactor, mods.Text.Trim(), launcher.Text.Trim(),
             output.Text.Trim(), dataDir, initial);

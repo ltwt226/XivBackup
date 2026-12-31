@@ -19,8 +19,8 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         string? scenario = args.FirstOrDefault() ?? ChooseScenario();
         if (scenario is null) return;
-        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom" or "history" or "encrypted" or "restore" or "motion"))
-            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark, zoom, history, encrypted, restore or motion.");
+        if (scenario is not ("newer" or "current" or "missing" or "offline" or "slow" or "failed-launch" or "backup" or "minimum" or "system-dark" or "zoom" or "history" or "encrypted" or "restore" or "motion" or "manifest"))
+            throw new ArgumentException("Use newer, current, missing, offline, slow, failed-launch, backup, minimum, system-dark, zoom, history, encrypted, restore, motion or manifest.");
         var directory = Directory.CreateTempSubdirectory("XivBackupUiSmoke-");
         try
         {
@@ -42,6 +42,7 @@ internal static class Program
                 CreateEncryptedBackup(config.OutputDir, "FFXIV-Backup-2026-12-30_120000.zip");
             }
             if (scenario == "history") CreateHistory(config.OutputDir);
+            if (scenario == "manifest") { config.IncludeJustBackup = false; CreateManifestHistory(config.OutputDir); }
             string? restoreBackup = scenario == "restore" ? CreateRestoreBackup(config) : null;
             var service = new BackupService(writer: scenario == "backup" ? new VerifiedZipWriter(verifier: new DelayedVerifier()) : null);
             using var form = new MainForm(config, service, directory.FullName,
@@ -54,7 +55,7 @@ internal static class Program
                 }, isWindowsDark: () => scenario == "system-dark");
             if (scenario == "minimum") form.Size = form.MinimumSize;
             if (scenario == "zoom") form.Size = form.MinimumSize;
-            if (scenario is "history" or "encrypted") form.Shown += (_, _) => form.ShowRecentBackups();
+            if (scenario is "history" or "encrypted" or "manifest") form.Shown += (_, _) => form.ShowRecentBackups();
             if (scenario == "restore") form.Shown += (_, _) => form.ShowCompareRestoreDialog(restoreBackup);
             Application.Run(form);
         }
@@ -67,14 +68,41 @@ internal static class Program
         $"Warnings ({warnings}):\n  (none)\nErrors ({errors}):\n  (none)\n";
 
     const string SmokePassword = "xivbackup-smoke-pass";
+    const string SmokeManifestHtml = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>FFXIV Mod Inventory</title></head><body><main><h1>FFXIV Mod Inventory</h1><p>Synthetic UI smoke manifest.</p></main></body></html>";
 
-    static void CreateEncryptedBackup(string outputDir, string fileName)
+    static void CreateEncryptedBackup(string outputDir, string fileName, bool includeManifest = false)
     {
         Directory.CreateDirectory(outputDir);
-        new VerifiedZipWriter().WriteAsync(Path.Combine(outputDir, fileName),
-            [new("RESTORE.md", Content: Encoding.UTF8.GetBytes("# Restore"), Required: true)],
+        var items = new List<ArchiveItem>
+        {
+            new("RESTORE.md", Content: Encoding.UTF8.GetBytes("# Restore"), Required: true)
+        };
+        if (includeManifest)
+            items.Add(new(BackupFormat.ModsHtmlEntry, Content: Encoding.UTF8.GetBytes(SmokeManifestHtml), Required: true));
+        new VerifiedZipWriter().WriteAsync(Path.Combine(outputDir, fileName), items,
             _ => SyntheticReport(new DateTime(2026, 12, 30, 12, 0, 0), 0, 0), default,
             new BackupEncryption(SmokePassword)).GetAwaiter().GetResult();
+    }
+
+    static void CreatePlainBackup(string outputDir, string fileName, bool includeManifest, DateTime generated,
+        int warnings = 0)
+    {
+        Directory.CreateDirectory(outputDir);
+        var items = new List<ArchiveItem>
+        {
+            new("RESTORE.md", Content: Encoding.UTF8.GetBytes("# Restore"), Required: true)
+        };
+        if (includeManifest)
+            items.Add(new(BackupFormat.ModsHtmlEntry, Content: Encoding.UTF8.GetBytes(SmokeManifestHtml), Required: true));
+        new VerifiedZipWriter().WriteAsync(Path.Combine(outputDir, fileName), items,
+            _ => SyntheticReport(generated, warnings, 0), default).GetAwaiter().GetResult();
+    }
+
+    static void CreateManifestHistory(string outputDir)
+    {
+        CreatePlainBackup(outputDir, "FFXIV-Backup-2026-12-30_120000.zip", true, new DateTime(2026, 12, 30, 12, 0, 0));
+        CreateEncryptedBackup(outputDir, "FFXIV-Backup-2026-12-29_120000.zip", includeManifest: true);
+        CreatePlainBackup(outputDir, "FFXIV-Backup-2026-12-28_120000.zip", false, new DateTime(2026, 12, 28, 12, 0, 0));
     }
 
     static void CreateHistory(string outputDir)
@@ -151,7 +179,7 @@ internal static class Program
             StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false };
         var choices = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 16, Top = 38, Width = 308 };
-        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom", "history", "encrypted", "restore", "motion"]);
+        choices.Items.AddRange(["newer", "current", "missing", "offline", "slow", "failed-launch", "backup", "minimum", "system-dark", "zoom", "history", "encrypted", "restore", "motion", "manifest"]);
         choices.SelectedIndex = 0;
         var start = new Button { Text = "Start", DialogResult = DialogResult.OK, Left = 234, Top = 80, Width = 90 };
         form.Controls.Add(new Label { Text = "Simulated release scenario", Left = 16, Top = 14, AutoSize = true });
